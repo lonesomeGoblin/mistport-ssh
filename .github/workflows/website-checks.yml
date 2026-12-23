@@ -1,0 +1,93 @@
+name: Website checks
+
+on:
+  push:
+    branches: [main, develop, 'release/*']
+    paths:
+      - 'website/**'
+      - LICENSE
+      - '.github/workflows/website-checks.yml'
+  pull_request:
+    branches: [main, develop, 'release/*']
+    paths:
+      - 'website/**'
+      - LICENSE
+      - '.github/workflows/website-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    # External changes require separate manual review in an isolated environment.
+    if: >-
+      github.repository == 'lonesomeGoblin/mistport-ssh' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id &&
+        github.event.pull_request.head.repo.fork == false &&
+        github.event.pull_request.user.login == github.repository_owner))
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: website
+    steps:
+      - name: Check out the website and license
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /website/
+            /LICENSE
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          architecture: x64
+          package-manager-cache: false
+
+      - name: Verify the pinned Windows pnpm binary
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
+          if ($package.packageManager -ne 'pnpm@12.28.0') { throw 'Unexpected pnpm version' }
+          if ((node --version) -ne 'v24.22.3') { throw 'Unexpected Node.js version' }
+
+          # SHA-512 of @pnpm/exe.win32-x64 in the reviewed website lockfile.
+          $expected = 'JT4sRqf2wGGDoV7Fsnl3a7Oj4h76GIYTKFaRr0x/seikXAkc8S+wUI1OoXQLs+pps0kGiaU9/FUMRO3QrWFP3w=='
+          $tools = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'website-pnpm')
+          $archive = Join-Path $tools.FullName 'pnpm.tgz'
+          $uri = 'https://registry.npmjs.org/@pnpm/exe.win32-x64/-/exe.win32-x64-12.28.0.tgz'
+          Invoke-WebRequest -Uri $uri -OutFile $archive -MaximumRedirection 0
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash
+          if ($digest -ne [Convert]::ToHexString([Convert]::FromBase64String($expected))) {
+            throw 'pnpm archive integrity mismatch'
+          }
+          tar.exe -xzf $archive -C $tools.FullName package/pnpm.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract pnpm' }
+          $bin = Join-Path $tools.FullName 'package'
+          if ((& (Join-Path $bin 'pnpm.exe') --version) -ne '12.28.0') { throw 'Unexpected pnpm binary' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
+
+      - name: Install frozen dependencies without lifecycle scripts
+        run: pnpm.exe install --frozen-lockfile --ignore-scripts --registry=https://registry.npmjs.org/
+
+      - name: Check TypeScript and Vue
+        run: pnpm.exe run check
+
+      - name: Build both locales
+        run: pnpm.exe run build
+
+      - name: Check links, metadata and published assets
+        run: pnpm.exe run test
+
+      - name: Test both locales in Microsoft Edge
+        env:
+          MISTPORT_BROWSER: msedge
+        run: pnpm.exe run test:browser
