@@ -1,0 +1,12 @@
+# Roadmap
+
+This is a planned order of work. Each stage requires testing and security review. Dates are not committed.
+
+| Stage | Current status and next step |
+| --- | --- |
+| Offline workbench | Internal sample. Client source is pending publication. Layout, keyboard behavior and resizing remain under review |
+| SSH and terminals | Host storage, system credentials, first trust, jump hosts and independent terminal channels are pending |
+| SFTP and monitoring | Verify remote writes, conflict-safe drafts, transfer recovery and live metrics |
+| AI services | Verify consent, cancellation and command confirmation for local and API models |
+| Windows release | Validate installation, upgrade, rollback and official assets |
+| Maintenance | Version changes, compatibility and known limitations belong in the [changelog](./changes.md) |

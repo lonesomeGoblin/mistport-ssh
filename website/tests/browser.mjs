@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const root = '.vitepress/dist'
+const prefix = '/mistport-ssh/'
+const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) =>
+  entry.isFile(),
+)
+const assets = new Map(
+  files.map((entry) => {
+    const path = join(entry.parentPath, entry.name)
+    return [prefix + path.slice(root.length + 1).replaceAll('\\', '/'), path]
+  }),
+)
+const types = {
+  css: 'text/css',
+  html: 'text/html',
+  js: 'text/javascript',
+  svg: 'image/svg+xml',
+  json: 'application/json',
+}
+const server = createServer((request, response) => {
+  const path = new URL(request.url, 'http://127.0.0.1').pathname
+  const asset = assets.get(path.endsWith('/') ? path + 'index.html' : path)
+  if (!asset) response.statusCode = 404
+  const file = asset || join(root, '404.html')
+  response.setHeader(
+    'Content-Type',
+    (types[file.split('.').pop()] || 'text/plain') + '; charset=utf-8',
+  )
+  response.end(readFileSync(file))
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+let browser
+try {
+  browser = await chromium.launch({
+    channel: process.env.MISTPORT_BROWSER || 'msedge',
+    chromiumSandbox: true,
+  })
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const errors = []
+  for (const [locale, width] of [
+    ['', 1440],
+    ['en/', 1440],
+    ['', 390],
+    ['en/', 320],
+  ]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+      colorScheme: 'light',
+      serviceWorkers: 'block',
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin === origin && url.pathname.startsWith(prefix)) return route.continue()
+      errors.push('Unexpected request ' + url.origin)
+      return route.abort()
+    })
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('response', (response) => {
+      if (response.status() >= 400 && !response.url().endsWith('/missing.html'))
+        errors.push(response.url())
+    })
+    const base = origin + prefix + locale
+    await page.goto(base)
+    await page.locator('.guide').waitFor()
+    const navigation = await page.evaluate(() =>
+      performance.getEntriesByType('navigation')[0].toJSON(),
+    )
+    console.log('Loopback homepage load ms', Math.round(navigation.loadEventEnd))
+    assert(await page.locator('img.shore').evaluate((img) => img.complete && img.naturalWidth > 0))
+    const checkWidth = async () =>
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        page.url() + ' overflow at ' + width,
+      )
+    await checkWidth()
+    if (width > 700) {
+      await page.getByRole('switch').first().click()
+      await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
+    }
+    await page.locator('.guide').focus()
+    await page.keyboard.press('Enter')
+    await page.waitForURL(base + 'start.html')
+    await page.locator('.vp-doc h1').waitFor()
+    await checkWidth()
+    if (width > 700) {
+      await page.getByRole('button', { name: locale ? 'Language' : '语言', exact: true }).click()
+      await page.getByRole('link', { name: locale ? '简体中文' : 'English', exact: true }).click()
+      await page.waitForURL(origin + prefix + (locale ? '' : 'en/') + 'start.html')
+      await page.goto(base + 'start.html')
+    }
+    await page.keyboard.press('Control+k')
+    const search = page.getByRole('searchbox')
+    await search.fill(locale ? 'Workbench' : '工作台')
+    const result = page
+      .getByRole('option')
+      .filter({ hasText: locale ? 'Workbench' : '工作台' })
+      .first()
+    await result.waitFor()
+    await result.click()
+    await search.waitFor({ state: 'hidden' })
+    assert(page.url().startsWith(base))
+    await checkWidth()
+    for (const path of assets.keys()) {
+      if (
+        !path.startsWith(prefix + locale) ||
+        path.slice((prefix + locale).length).includes('/') ||
+        !path.endsWith('.html') ||
+        path.endsWith('/404.html')
+      )
+        continue
+      await page.goto(origin + path)
+      await page.locator('h1').first().waitFor()
+      await checkWidth()
+    }
+    await page.goto(base + 'missing.html')
+    await page.getByText('未找到页面 · Page not found', { exact: true }).waitFor()
+    console.log(locale || 'zh/', width, 'home, keyboard, search, 404 OK')
+    await context.close()
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser?.close()
+  server.close()
+}
