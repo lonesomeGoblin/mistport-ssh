@@ -6,7 +6,7 @@
 
 | 平台 | 状态 |
 | --- | --- |
-| Windows x64 与 WebView2 | 首要目标。当前测试使用 Edge 的 Web 界面，安装包待验证 |
+| Windows x64 与 WebView2 | 首要目标。已在 Edge 和 WebView2 开发版中验证离线样例启动，安装包待验证 |
 | macOS、Linux | 尚未验证或提供支持 |
 
 ## 安装、升级、回滚与卸载

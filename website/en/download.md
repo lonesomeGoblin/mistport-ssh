@@ -1,12 +1,12 @@
 # Downloads and versions
 
-**No release yet.** There are no official installers, prerelease binaries, signatures or download checksums. Developers with the unpublished client source can [run the offline sample](./start.md).
+**No release yet.** There are no official installers, prerelease binaries, signatures or download checksums. Developers with a development checkout containing `client/` can [run the offline sample](./start.md).
 
 ## Platform status
 
 | Platform | Status |
 | --- | --- |
-| Windows x64 and WebView2 | First target. Current tests cover the web interface in Edge. Installer verification is pending |
+| Windows x64 and WebView2 | First target. The offline sample has launched in Edge and in a WebView2 development build. Installer verification is pending |
 | macOS and Linux | Not verified or supported |
 
 ## Install, upgrade, roll back and uninstall

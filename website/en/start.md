@@ -1,6 +1,6 @@
 # Quick start
 
-Client source is pending publication. These steps apply to testers who already have the development preview. You need a source tree containing `client/`. Use Windows x64, Edge, Node.js 24 and pnpm 12.28.0. Without a checkout, read the [workbench guide](./manual.md) and [release status](./download.md).
+The offline sample requires a development checkout containing `client/`. If the directory is missing, check the `develop` branch for source availability. Use Windows x64, Edge, Node.js 24 and pnpm 12.28.0. Without a checkout, read the [workbench guide](./manual.md) and [release status](./download.md).
 
 ::: warning Use sample data only
 Do not enter real hosts, keys, passwords or API credentials. A green indicator and terminal output in this preview do not establish an SSH connection.

@@ -4,7 +4,7 @@
 
 ## 客户端
 
-客户端源码尚未公开。以下命令仅适用于包含 `client/` 的开发预览源码，构建文档站可直接跳到下一节。
+先确认源码根目录包含 `client/`。若仅构建文档站，可直接跳到下一节。
 
 ```powershell
 pnpm --dir client install --frozen-lockfile --ignore-scripts

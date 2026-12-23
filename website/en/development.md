@@ -4,7 +4,7 @@ Use Node.js 24, pnpm 12.28.0 and Microsoft Edge. The client and website have sep
 
 ## Client
 
-Client source is pending publication. These commands require a development tree containing `client/`. To build the documentation alone, go to the next section.
+Check that `client/` exists at the root of your checkout before running these commands. To build the documentation alone, go to the next section.
 
 ```powershell
 pnpm --dir client install --frozen-lockfile --ignore-scripts

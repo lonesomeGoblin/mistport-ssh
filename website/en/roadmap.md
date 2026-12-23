@@ -4,7 +4,7 @@ This is a planned order of work. Each stage requires testing and security review
 
 | Stage | Current status and next step |
 | --- | --- |
-| Offline workbench | Internal sample. Client source is pending publication. Layout, keyboard behavior and resizing remain under review |
+| Offline workbench | The offline sample runs in Edge and in a WebView2 development build. Layout, keyboard behavior and resizing remain under review |
 | SSH and terminals | Host storage, system credentials, first trust, jump hosts and independent terminal channels are pending |
 | SFTP and monitoring | Verify remote writes, conflict-safe drafts, transfer recovery and live metrics |
 | AI services | Verify consent, cancellation and command confirmation for local and API models |
