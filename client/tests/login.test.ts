@@ -77,3 +77,22 @@ it('换钥阻止认证，只有本请求的错误码可以控制提示', async (
     await run(() => ({ requestId: 'wrong', code: 'changed', safeMessage: 'unexpected' })),
   ).toEqual({ message: '登录失败，请检查连接状态' })
 })
+
+it('私钥与用户证书模式仅提交配置标识和版本，拒绝透传路径与密码模式参数', async () => {
+  for (const auth of ['key', 'cert'] as const) {
+    const host = { ...profile, auth }
+    expect(() => loginHost({ ...host, key: 'unexpected' }, false)).toThrow()
+    expect(() => loginHost({ ...host, cert: 'unexpected' }, false)).toThrow()
+    expect(() => loginHost(host, true)).toThrow()
+    vi.mocked(invoke).mockResolvedValueOnce(address)
+    const task = loginHost(host, false)
+    send(ready)
+    expect(await task.done).toEqual({ address })
+    expect(invoke).toHaveBeenLastCalledWith('ssh_login', {
+      request: { requestId: expect.any(String), hostId: host.id, profileVersion: host.version },
+      manual: false,
+      events: expect.anything(),
+    })
+  }
+  expect(invoke).toHaveBeenCalledTimes(2)
+})

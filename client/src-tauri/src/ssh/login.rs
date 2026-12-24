@@ -8,7 +8,7 @@ use super::{
     valid_id, verified_app,
 };
 use crate::{
-    credentials::{Error, Secret, Target},
+    credentials::{Error, Secret, Target, files},
     inventory::access,
     profiles::{HostKey, Profile},
 };
@@ -74,6 +74,12 @@ async fn pinned_profile(
     Ok((profile, key))
 }
 
+enum Method {
+    Password(Target, Secret),
+    Agent,
+    Identity(Box<files::Identity>),
+}
+
 async fn login(
     window: &WebviewWindow,
     request: Request,
@@ -99,8 +105,27 @@ async fn login(
     // Wait for the native prompt itself to return even after cancellation.
     // A second login must never overlap the live system dialog.
     let credential = match profile.auth.as_str() {
-        "password" => Some(password(window, &profile, &key, manual, &id).await?),
-        "agent" => None,
+        "password" => {
+            let (target, secret) = password(window, &profile, &key, manual, &id).await?;
+            Method::Password(target, secret)
+        }
+        "agent" => Method::Agent,
+        "key" | "cert" => {
+            let hwnd = parent(window).map_err(|_| failure(&id, "identity"))?;
+            let identity = files::select(hwnd, &profile, cancel)
+                .await
+                .map_err(|error| {
+                    failure(
+                        &id,
+                        if error == Error::Cancelled {
+                            "cancelled"
+                        } else {
+                            "identity"
+                        },
+                    )
+                })?;
+            Method::Identity(Box::new(identity))
+        }
         _ => return Err(failure(&id, "credential")),
     };
     // The native credential dialog can remain open while another instance
@@ -113,13 +138,24 @@ async fn login(
         return Err(failure(&id, "trust"));
     }
     let auth = timeout(Duration::from_secs(20), async {
-        match &credential {
-            Some((_, secret)) => Ok(link.password(&profile.user, secret.expose()).await),
-            None => {
+        match credential {
+            Method::Password(target, secret) => {
+                let ok = link.password(&profile.user, secret.expose()).await;
+                Ok((ok, Some((target, secret))))
+            }
+            Method::Identity(identity) => {
+                let ok = link
+                    .identity(&profile.user, identity.key, identity.certificate)
+                    .await
+                    .map_err(|_| failure(&id, "identity"))?;
+                Ok((ok, None))
+            }
+            Method::Agent => {
                 #[cfg(windows)]
                 {
                     link.agent(&profile.user)
                         .await
+                        .map(|ok| (ok, None))
                         .map_err(|_| failure(&id, "agent"))
                 }
                 #[cfg(not(windows))]
@@ -129,7 +165,7 @@ async fn login(
             }
         }
     });
-    let accepted = tokio::select! {
+    let (accepted, credential) = tokio::select! {
         biased;
         _ = cancel => return Err(failure(&id,"cancelled")),
         result=auth => result.map_err(|_|failure(&id,"timeout"))??,

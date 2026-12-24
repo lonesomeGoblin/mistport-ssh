@@ -12,7 +12,7 @@ pub(crate) use trust::{HostKey, canonical_host};
 mod tests;
 
 const APPLICATION_ID: i32 = 0x4d50_5353;
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 const UNAVAILABLE: &str = "本机主机库不可用";
 const INCOMPATIBLE: &str = "无法识别主机库或版本不兼容";
 const CONFLICT: &str = "配置已变更，请重新加载后再试";
@@ -43,8 +43,7 @@ pub struct ProfileStore {
     db: Connection,
 }
 
-// The v1 schema definition also identifies compatible databases on reopen.
-// A schema revision must preserve this definition for the migration.
+// Versions 1–3 share this exact table definition. Keep it frozen for migration.
 const CREATE_PROFILES: &str = "
     CREATE TABLE profiles (
         id TEXT PRIMARY KEY,
@@ -56,6 +55,22 @@ const CREATE_PROFILES: &str = "
         port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
         username TEXT NOT NULL,
         auth TEXT NOT NULL CHECK (auth IN ('password', 'agent')),
+        jump_id TEXT REFERENCES profiles(id) CHECK (jump_id <> id),
+        tags TEXT NOT NULL,
+        favorite INTEGER NOT NULL CHECK (favorite IN (0, 1))
+    ) STRICT;";
+
+const CREATE_PROFILES_V4: &str = "
+    CREATE TABLE profiles (
+        id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL CHECK (version > 0),
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        group_name TEXT NOT NULL,
+        host TEXT NOT NULL,
+        port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+        username TEXT NOT NULL,
+        auth TEXT NOT NULL CHECK (auth IN ('password', 'agent', 'key', 'cert')),
         jump_id TEXT REFERENCES profiles(id) CHECK (jump_id <> id),
         tags TEXT NOT NULL,
         favorite INTEGER NOT NULL CHECK (favorite IN (0, 1))
@@ -149,35 +164,69 @@ fn migrate(tx: &Transaction<'_>) -> Result<(), String> {
         .map_err(unavailable)?;
     match (app, version, objects) {
         (0, 0, 0) => {
-            tx.execute_batch(CREATE_PROFILES).map_err(unavailable)?;
+            tx.execute_batch(CREATE_PROFILES_V4).map_err(unavailable)?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)
                 .map_err(unavailable)?;
         }
-        (APPLICATION_ID, 1, 1) => verify_table(tx, "profiles", CREATE_PROFILES)?,
-        (APPLICATION_ID, 2, 2) | (APPLICATION_ID, SCHEMA_VERSION, 3) => {
+        (APPLICATION_ID, 1, 1) | (APPLICATION_ID, 2, 2) | (APPLICATION_ID, 3, 3) => {
             verify_table(tx, "profiles", CREATE_PROFILES)?;
-            verify_table(tx, "host_keys", trust::CREATE_HOST_KEYS)?;
-            trust::check_table(tx)?;
-            if version == SCHEMA_VERSION {
-                verify_table(tx, "profile_logins", history::CREATE_LOGINS)?;
-                return history::check_table(tx);
-            }
         }
+        (APPLICATION_ID, SCHEMA_VERSION, 3) => verify_table(tx, "profiles", CREATE_PROFILES_V4)?,
         _ => return Err(INCOMPATIBLE.into()),
     }
     if version < 2 {
         tx.execute_batch(trust::CREATE_HOST_KEYS)
             .map_err(unavailable)?;
+    } else {
+        verify_table(tx, "host_keys", trust::CREATE_HOST_KEYS)?;
+        trust::check_table(tx)?;
     }
-    tx.execute_batch(history::CREATE_LOGINS)
-        .map_err(unavailable)?;
+    if version < 3 {
+        tx.execute_batch(history::CREATE_LOGINS)
+            .map_err(unavailable)?;
+    } else {
+        verify_table(tx, "profile_logins", history::CREATE_LOGINS)?;
+        history::check_table(tx)?;
+    }
+    if version == SCHEMA_VERSION {
+        return Ok(());
+    }
     if version != 0 {
-        // A malformed legacy profile must roll the entire upgrade back.
-        read_profiles(tx, None)?;
+        upgrade_auth(tx)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
         .map_err(unavailable)?;
     Ok(())
+}
+
+fn upgrade_auth(tx: &Transaction<'_>) -> Result<(), String> {
+    // The v4 validator also accepts key and cert. Neither value was legal in a
+    // legacy database, even if its CHECK constraints had been bypassed.
+    if read_profiles(tx, None)?
+        .iter()
+        .any(|p| !matches!(p.auth.as_str(), "password" | "agent"))
+    {
+        return Err(INCOMPATIBLE.into());
+    }
+    // SQLite rewrites self-references and the login table's cascading FK on
+    // rename. Rebuild both together, keeping FK enforcement enabled throughout.
+    tx.execute_batch(
+        "ALTER TABLE profiles RENAME TO legacy_profiles;
+         ALTER TABLE profile_logins RENAME TO legacy_logins;",
+    )
+    .map_err(unavailable)?;
+    tx.execute_batch(CREATE_PROFILES_V4).map_err(unavailable)?;
+    tx.execute_batch(history::CREATE_LOGINS)
+        .map_err(unavailable)?;
+    // Copy in one statement so a referenced gateway can follow its child.
+    tx.execute_batch(
+        "INSERT INTO profiles(rowid,id,version,name,name_key,group_name,host,port,username,auth,jump_id,tags,favorite)
+            SELECT rowid,* FROM legacy_profiles;
+         INSERT INTO profile_logins(profile_id,login_ms)
+            SELECT profile_id,login_ms FROM legacy_logins;
+         DROP TABLE legacy_logins;
+         DROP TABLE legacy_profiles;",
+    ).map_err(unavailable)
 }
 
 fn read_profiles(db: &Connection, id: Option<&str>) -> Result<Vec<Profile>, String> {

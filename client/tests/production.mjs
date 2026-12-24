@@ -50,6 +50,22 @@ try {
   assert.ok(
     await dialog.locator('input[type=password]').evaluate((el) => el.readOnly || el.disabled),
   )
+  const positions = await dialog
+    .getByRole('tablist', { name: '认证方式' })
+    .getByRole('tab')
+    .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
+  assert.equal(positions.length, 4)
+  assert.equal(new Set(positions).size, 1, '四种认证方式应排在同一行')
+  for (const name of ['私钥', '证书']) {
+    await dialog.getByRole('tab', { name, exact: true }).click()
+    await dialog.getByText(/登录时通过系统窗口选择/).waitFor()
+    assert.equal(
+      await dialog.locator('input[type=file],input[type=password],#connCert,#connKey').count(),
+      0,
+    )
+    if (name === '证书') await dialog.getByText(/匹配的用户证书/).waitFor()
+  }
+  await dialog.getByRole('tab', { name: '密码', exact: true }).click()
   await dialog.getByRole('button', { name: '保存并核验指纹' }).click()
   await page.getByText('主机库不可用，配置未保存').waitFor()
   assert.equal(await dialog.getByLabel('连接名称').inputValue(), 'unavailable')

@@ -167,6 +167,10 @@ impl Target {
     }
 
     pub(crate) fn prompt(&self, hwnd: isize) -> Result<Secret, Error> {
+        self.ask(hwnd, true)
+    }
+
+    pub(super) fn ask(&self, hwnd: isize, remember: bool) -> Result<Secret, Error> {
         let caption = wide("雾港 SSH · Mistport SSH");
         let message = wide(&self.message);
         if hwnd == 0 || message.len() > CREDUI_MAX_MESSAGE_LENGTH as usize {
@@ -214,11 +218,11 @@ impl Target {
                 &mut output.data,
                 &mut output.size,
                 &mut save,
-                CREDUIWIN_GENERIC | CREDUIWIN_CHECKBOX,
+                CREDUIWIN_GENERIC | if remember { CREDUIWIN_CHECKBOX } else { 0 },
             )
         };
         prompt_status(status)?;
-        self.unpack(&output, save != 0)
+        self.unpack(&output, remember && save != 0)
     }
 
     pub(crate) fn read(&self) -> Result<Option<Secret>, Error> {

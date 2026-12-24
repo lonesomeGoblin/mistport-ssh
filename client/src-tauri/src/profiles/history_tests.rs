@@ -28,7 +28,7 @@ fn migrate_v2_preserves_profile_and_fingerprint_without_inventing_login() {
         db.db
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        3
+        4
     );
     assert!(db.list().unwrap() == [profile.clone()]);
     assert_eq!(db.trusted(&profile).unwrap(), Some(key("A")));
@@ -75,7 +75,7 @@ fn reject_altered_or_damaged_history_before_serving_profiles() {
         "PRAGMA foreign_keys=OFF; UPDATE profile_logins SET profile_id='missing'",
         "PRAGMA ignore_check_constraints=ON; UPDATE profile_logins SET login_ms=-1",
         "PRAGMA ignore_check_constraints=ON; UPDATE profile_logins SET login_ms=8640000000000001",
-        "PRAGMA user_version=4",
+        "PRAGMA user_version=5",
     ] {
         let path = TestDb::new();
         let mut db = path.open();

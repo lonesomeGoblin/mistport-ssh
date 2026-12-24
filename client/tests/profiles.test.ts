@@ -45,6 +45,16 @@ describe('本机主机库 IPC', () => {
     expect(invoke).toHaveBeenCalledWith('profiles_save', { input: { ...stored, favorite: true } })
   })
 
+  it('可保存私钥与证书认证偏好，但不接受路径和陌生认证类型', async () => {
+    for (const auth of ['key', 'cert'] as const) {
+      vi.mocked(invoke).mockResolvedValueOnce({ ...stored, auth })
+      expect(await desktop.save({ ...draft, auth })).toEqual({ ...stored, auth })
+      await expect(desktop.save({ ...draft, auth, cert: 'unexpected' })).rejects.toThrow()
+    }
+    vi.mocked(invoke).mockResolvedValueOnce([{ ...stored, auth: 'other' }])
+    await expect(desktop.initialHosts()).rejects.toThrow()
+  })
+
   it('未登记的密钥路径与额外字段均不得送往主机库', async () => {
     const extra = { ...draft, extra: 'unexpected' }
     await expect(desktop.save(extra)).rejects.toThrow()

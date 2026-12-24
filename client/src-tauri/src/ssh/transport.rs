@@ -5,9 +5,16 @@ use crate::profiles::HostKey;
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::{
     client,
-    keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
+    keys::{
+        Algorithm, Certificate, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+    },
 };
-use std::{borrow::Cow, net::Shutdown, sync::Arc, time::Duration};
+use std::{
+    borrow::Cow,
+    net::Shutdown,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tokio::{net::TcpStream, sync::oneshot, time::timeout};
 
 #[derive(Debug, PartialEq)]
@@ -121,6 +128,41 @@ impl Link {
             .is_ok_and(|result| result.success())
     }
 
+    pub(super) async fn identity(
+        &mut self,
+        user: &str,
+        key: PrivateKey,
+        cert: Option<Certificate>,
+    ) -> Result<bool, ()> {
+        if key.is_encrypted() || !key.key_data().is_ed25519() {
+            return Err(());
+        }
+        let key = PrivateKeyWithHashAlg::new(Arc::new(key), None);
+        let result = match cert {
+            Some(cert) => {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| ())?
+                    .as_secs();
+                // Check the certificate's integrity and matching public key locally.
+                // The server authorizes the issuer, principals and critical options.
+                if !cert.cert_type().is_user()
+                    || cert.algorithm() != Algorithm::Ed25519
+                    || cert.public_key() != key.public_key().key_data()
+                    || cert.signature_key().algorithm() != Algorithm::Ed25519
+                    || cert.signature().algorithm() != Algorithm::Ed25519
+                    || !(cert.valid_after()..cert.valid_before()).contains(&now)
+                    || cert.verify_signature().is_err()
+                {
+                    return Err(());
+                }
+                self.handle.authenticate_openssh_cert(user, key, cert).await
+            }
+            None => self.handle.authenticate_publickey(user, key).await,
+        };
+        result.map(|auth| auth.success()).map_err(|_| ())
+    }
+
     #[cfg(windows)]
     pub(super) async fn agent(&mut self, user: &str) -> Result<bool, ()> {
         let agent = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
@@ -162,11 +204,13 @@ impl Link {
 
 #[cfg(test)]
 mod agent_tests;
+#[cfg(test)]
+mod identity_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use russh::{keys::PrivateKey, server};
+    use russh::server;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,

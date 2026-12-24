@@ -45,13 +45,13 @@ cargo test --manifest-path client/src-tauri/Cargo.toml --locked
 pnpm --dir client exec tauri dev
 ```
 
-普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。直连可选密码或 SSH Agent。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
+普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。直连可选密码、私钥、SSH Agent 或用户证书。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
 
-Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Direct connections support password or SSH Agent login. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
+Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Direct connections support passwords, key files, SSH Agent and user certificates. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
 
-普通桌面版选择「核对主机指纹」或「保存并核验指纹」、双击或按 Enter 会向已保存的直连地址发起真实 SSH 握手并断开。只在获准的测试主机上使用。首次使用需经独立可信渠道逐字核对完整 SHA256 指纹。确认后本机 SQLite 按地址和端口保存算法与指纹。密钥变化会阻止继续。当前支持 Ed25519，跳板配置不会绕过跳板直连。首次打开旧版主机库会事务性升级至 v3，旧版程序无法打开升级后的库。测试前请先退出应用，备份独立测试目录。如需回退，在另一目录使用备份和旧版程序。
+普通桌面版选择「核对主机指纹」或「保存并核验指纹」、双击或按 Enter 会向已保存的直连地址发起真实 SSH 握手并断开。只在获准的测试主机上使用。首次使用需经独立可信渠道逐字核对完整 SHA256 指纹。确认后本机 SQLite 按地址和端口保存算法与指纹。密钥变化会阻止继续。当前支持 Ed25519，跳板配置不会绕过跳板直连。首次打开旧版主机库会事务性升级至 v4，旧版程序无法打开升级后的库。测试前请先退出应用，备份独立测试目录。如需回退，在另一目录使用备份和旧版程序。
 
-In the standard desktop build, double-clicking a host, pressing Enter or choosing **核对主机指纹** or **保存并核验指纹** starts a real SSH handshake and disconnects before login. Use only an authorized test server. Confirm the entire SHA256 fingerprint independently before accepting. The local database pins the Ed25519 identity by address and port. Changes are blocked. Jump profiles never fall back to a direct connection. Before opening an older database, close the app and back up the test directory. Opening upgrades v1 or v2 to schema v3 in a transaction. For rollback use a separate copy of the backup with the old build.
+In the standard desktop build, double-clicking a host, pressing Enter or choosing **核对主机指纹** or **保存并核验指纹** starts a real SSH handshake and disconnects before login. Use only an authorized test server. Confirm the entire SHA256 fingerprint independently before accepting. The local database pins the Ed25519 identity by address and port. Changes are blocked. Jump profiles never fall back to a direct connection. Before opening an older database, close the app and back up the test directory. Opening upgrades v1 through v3 to schema v4 in a transaction. For rollback use a separate copy of the backup with the old build.
 
 退出上述开发进程后，在单独的 PowerShell 窗口运行样例模式。Run the fixture in another shell after stopping the default client.
 
@@ -67,13 +67,24 @@ pnpm --dir client exec tauri dev --config src-tauri/tauri.fixture.conf.json
 
 仅在授权的隔离 Windows 测试环境操作。核验后可退出，或确认登录并在新的连接上再次校验密钥。密码模式默认查找匹配的 Windows 凭据，选择「打开凭据窗口」可跳过已有记录。仅在原生窗口输入临时测试密码。主动勾选保存且认证和首个终端均成功后，才向 Windows 凭据管理器写入通用凭据。名称以 `MistportSSH:password:v1:` 开头，按开发模式、配置、登录目标和已核验指纹隔离。当前 Windows 用户下的其他程序可能读取该项。Agent 模式要求本机 OpenSSH Agent 支持会话绑定，且仅有一个 Ed25519 身份。不开启转发。
 
-首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。测试使用临时回环 SSH 服务与内存凭据替身，未验证系统凭据窗口、真实凭据读写或系统 Agent。文件私钥、用户证书及跳板登录暂不可用。
+首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。测试使用临时回环 SSH 服务与内存凭据替身，未验证系统凭据窗口、真实凭据读写或系统 Agent。跳板登录暂不可用。
 
 Use an authorized, isolated Windows test environment. After verification, exit or confirm login. The fresh connection checks the pinned key again. **打开凭据窗口** bypasses an existing password record. Enter temporary test passwords only in the native prompt. Saving requires explicit consent, authentication and a working terminal. Generic Windows credentials use the prefix `MistportSSH:password:v1:` and are scoped to the build mode, profile, login destination and verified fingerprint. Other programs running as the same Windows user may read them. OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled.
 
-When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Tests use a loopback SSH server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified. Key files, user certificates and jump login are unavailable.
+When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Tests use a loopback SSH server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified. Jump login is unavailable.
 
 
 原生缓冲区编解码测试仅在内存中处理随机合成值。隔离 Agent 测试用内存通道和回环服务器验证会话绑定、拒绝分支和单身份签名。均不访问现有凭据、系统 Agent 或用户密钥。
 
 Native buffer tests use random data in memory. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
+
+
+## 文件认证 · File authentication
+
+在普通桌面版选择「私钥」或「证书」。核验主机后，点击「选择文件并登录」，在系统窗口选择本地 OpenSSH Ed25519 私钥。证书模式还须选择匹配的 OpenSSH 用户证书，签发密钥须为 Ed25519。证书未通过校验或遭服务器拒绝时，连接终止。客户端不会改用普通密钥重试。加密私钥的口令仅本次使用，应用不保存路径、私钥或口令。每次连接都要重新选择。
+
+仅读取本地固定或可移动盘上的普通文件，单个文件最多 256 KiB，拒绝重解析路径。加密文件支持 bcrypt 1–256 轮、盐最多 64 字节。超出限制会拒绝读取。原生文件选择器与口令窗口组合尚待实机复验。
+
+Choose **私钥** (private key) or **证书** (certificate) in the desktop build. After host verification, choose **选择文件并登录** and select a local OpenSSH Ed25519 private key in the system dialog. Certificate mode also requires a matching OpenSSH user certificate signed by an Ed25519 issuer. Invalid or refused certificates stop login without a plain-key retry. The app uses the passphrase once and saves no path, private key or passphrase. Select the files again for each connection.
+
+Select regular files up to 256 KiB on a local fixed or removable drive. Reparse paths are rejected. Encrypted files support bcrypt with 1–256 rounds and salts up to 64 bytes. Files outside these limits are rejected. End-to-end testing of the native file picker and passphrase dialog is pending.

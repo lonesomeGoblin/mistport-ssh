@@ -21,7 +21,9 @@ Double-clicking a host, pressing Enter, choosing **核对主机指纹** or using
 
 Login is a separate action. A fresh connection checks the pinned key again before authentication. Use isolated test accounts only. Password mode looks for a matching Windows generic credential. **打开凭据窗口** bypasses a saved password. Check the username and destination, then enter a temporary test password only in the system prompt. Saving requires explicit consent, successful authentication and a working terminal. Records start with `MistportSSH:password:v1:` and are scoped to build mode, profile, destination and fingerprint. Other programs running as the same Windows user may read them.
 
-OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled. Key files, user certificates and jump login are unavailable. Integration tests used a loopback server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled. Jump login is unavailable. Integration tests used a loopback server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+
+Choose **私钥** (private key) or **证书** (certificate) in the desktop build. After host verification, choose **选择文件并登录** and select a local OpenSSH Ed25519 private key in the system dialog. Certificate mode also requires a matching OpenSSH user certificate signed by an Ed25519 issuer. Invalid or refused certificates stop login without a plain-key retry. The app uses the passphrase once and saves no path, private key or passphrase. Select the files again for each connection.
 
 The first terminal attachment records the latest login. Renaming or favoriting preserves it. Changing the destination, account, authentication method or jump route clears affected timestamps. Verification alone and additional tabs do not update the time.
 

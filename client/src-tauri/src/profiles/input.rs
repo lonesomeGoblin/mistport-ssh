@@ -52,7 +52,7 @@ impl Profile {
         if !self.jump.is_empty() && (!valid_id(&self.jump) || self.jump == self.id) {
             return Err(INVALID_JUMP.into());
         }
-        if !matches!(self.auth.as_str(), "password" | "agent")
+        if !matches!(self.auth.as_str(), "password" | "agent" | "key" | "cert")
             || !self.key.is_empty()
             || !self.cert.is_empty()
         {

@@ -1,9 +1,10 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import type { Host } from '../domain/types'
+import { isAuthMethod, type Host } from '../domain/types'
 import { isAddress, type Address, closePty } from './pty'
 
 const errors = new Map([
   ['timeout', '登录超时，未建立会话'],
+  ['identity', '无法使用私钥或用户证书。请检查本机文件、私钥口令、证书有效期和匹配关系。'],
   ['agent', '系统 SSH Agent 不可用。请确认已启动、支持会话绑定且只加载了一个 Ed25519 身份。'],
   ['changed', '登录前主机指纹已变更，已阻止认证。请通过可信渠道重新核验。'],
   ['auth', '认证未通过。请核对用户名、登录方式和服务器授权。'],
@@ -19,7 +20,15 @@ const errors = new Map([
 type Outcome = { address: Address } | { message: string }
 
 export function loginHost(host: Host, manual: boolean) {
-  if (!isTauri() || !host.id || host.jump || (host.auth !== 'password' && host.auth !== 'agent'))
+  if (
+    !isTauri() ||
+    !host.id ||
+    host.jump ||
+    !isAuthMethod(host.auth) ||
+    host.key ||
+    host.cert ||
+    (manual && host.auth !== 'password')
+  )
     throw new Error('无法登录')
   const requestId = crypto.randomUUID()
   let cancelled = false

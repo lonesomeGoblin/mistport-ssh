@@ -1,6 +1,8 @@
 use super::*;
 use std::path::PathBuf;
 
+#[path = "auth_tests.rs"]
+mod auth_tests;
 #[path = "history_tests.rs"]
 mod history_tests;
 #[path = "trust_tests.rs"]
@@ -170,7 +172,7 @@ fn validate_input_before_writes_and_omit_private_values_from_errors() {
         match field {
             "user" => p.user = "u@demo".into(),
             "group" => p.group = "unknown".into(),
-            "auth" => p.auth = "key".into(),
+            "auth" => p.auth = "unknown".into(),
             "key" => p.key = "private-value".into(),
             "cert" => p.cert = "private-value".into(),
             "tags" => p.tags = "a".repeat(513),
@@ -208,6 +210,7 @@ fn leave_foreign_and_newer_databases_intact() {
         "PRAGMA user_version=2",
         "PRAGMA user_version=3",
         "PRAGMA user_version=4",
+        "PRAGMA user_version=5",
         "PRAGMA application_id=42",
     ] {
         let path = TestDb::new();

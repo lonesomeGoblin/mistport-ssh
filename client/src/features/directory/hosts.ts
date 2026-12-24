@@ -81,12 +81,16 @@ function invalid(field: string, message: string): Validation {
   return { valid: false, field, message }
 }
 
-export function validateHost(draft: Host, hosts: readonly Host[]): Validation {
+export function validateHost(
+  draft: Host,
+  hosts: readonly Host[],
+  files: 'sample' | 'native' = 'sample',
+): Validation {
   const name = draft.name.trim()
   const host = draft.host.trim()
   const user = draft.user.trim()
-  const cert = draft.auth === 'cert' ? draft.cert.trim() : ''
-  const key = draft.auth === 'cert' || draft.auth === 'key' ? draft.key : ''
+  const cert = files === 'sample' && draft.auth === 'cert' ? draft.cert.trim() : ''
+  const key = files === 'sample' && (draft.auth === 'cert' || draft.auth === 'key') ? draft.key : ''
   const port = draft.port.trim() || '22'
   if (!name) return invalid('connName', '请填写连接名称')
   if (!host) return invalid('connHost', '请填写主机地址')
@@ -99,8 +103,9 @@ export function validateHost(draft: Host, hosts: readonly Host[]): Validation {
   ) {
     return invalid('connName', '已存在同名连接：' + name)
   }
-  if (draft.auth === 'cert' && !cert) return invalid('connCert', '请填写证书文件路径')
-  if ((draft.auth === 'key' || draft.auth === 'cert') && !key) {
+  if (files === 'sample' && draft.auth === 'cert' && !cert)
+    return invalid('connCert', '请填写证书文件路径')
+  if (files === 'sample' && (draft.auth === 'key' || draft.auth === 'cert') && !key) {
     return invalid(draft.auth === 'key' ? 'connKey' : 'connCertKey', '请选择私钥文件')
   }
   if (draft.jump && !jumpChoices(hosts, draft.id).some((choice) => choice.id === draft.jump)) {

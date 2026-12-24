@@ -91,3 +91,14 @@ describe('B04 表单', () => {
     expect(validateHost({ ...first, jump: child.id }, hosts).valid).toBe(false)
   })
 })
+
+it('普通桌面仅登记认证方式，文件选择在原生登录环节完成', () => {
+  for (const auth of ['key', 'cert'] as const) {
+    const value = host('one', { auth, key: 'sample', cert: 'example' })
+    expect(validateHost(value, [], 'native')).toEqual({
+      valid: true,
+      host: { ...value, key: '', cert: '' },
+    })
+    expect(validateHost({ ...value, key: '', cert: '' }, [])).toMatchObject({ valid: false })
+  }
+})

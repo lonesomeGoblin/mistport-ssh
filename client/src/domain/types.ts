@@ -1,3 +1,9 @@
+export const authMethods = ['password', 'key', 'agent', 'cert'] as const
+
+export function isAuthMethod(value: unknown): value is Host['auth'] {
+  return authMethods.some((method) => method === value)
+}
+
 export interface Host {
   id: string
   version: number
@@ -6,7 +12,7 @@ export interface Host {
   host: string
   port: string
   user: string
-  auth: 'key' | 'agent' | 'password' | 'cert'
+  auth: (typeof authMethods)[number]
   key: string
   jump: string
   tags: string

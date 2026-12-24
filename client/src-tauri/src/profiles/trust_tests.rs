@@ -32,7 +32,7 @@ fn migrate_v1_preserves_profiles_without_trusting_hosts() {
         db.db
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        3
+        4
     );
 }
 

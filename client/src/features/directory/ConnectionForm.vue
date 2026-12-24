@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, useTemplateRef } from 'vue'
-import type { Host } from '../../domain/types'
+import { authMethods as methods, type Host } from '../../domain/types'
 import MpSelect from '../../ui/MpSelect.vue'
 import { authentication, groups, jumpChoices, validateHost } from './hosts'
 
@@ -23,9 +23,6 @@ const keys = computed(() =>
   options([...new Set(props.hosts.map((host) => host.key).filter(Boolean))]),
 )
 if (!draft.key) draft.key = keys.value[0]?.value ?? ''
-const methods: Host['auth'][] = props.fixture
-  ? ['password', 'key', 'agent', 'cert']
-  : ['password', 'agent']
 
 function moveAuth(event: KeyboardEvent) {
   const index = methods.indexOf(draft.auth)
@@ -44,7 +41,7 @@ function moveAuth(event: KeyboardEvent) {
 
 function save(connect: boolean) {
   if (props.saving) return
-  const result = validateHost(draft, props.hosts)
+  const result = validateHost(draft, props.hosts, props.fixture ? 'sample' : 'native')
   if (!result.valid) {
     emit('toast', result.message)
     card.value?.querySelector<HTMLElement>('#' + result.field)?.focus()
@@ -168,13 +165,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
           </section>
           <section class="form-section">
             <div class="form-section-title">认证方式</div>
-            <div
-              class="auth-tabs"
-              :style="fixture ? undefined : { gridTemplateColumns: 'repeat(2, 1fr)' }"
-              role="tablist"
-              aria-label="认证方式"
-              @keydown="moveAuth"
-            >
+            <div class="auth-tabs" role="tablist" aria-label="认证方式" @keydown="moveAuth">
               <button
                 v-for="method in methods"
                 :key="method"
@@ -223,6 +214,13 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
                 <span class="auth-note-text"
                   >使用本机 SSH Agent 中已加载的密钥，无需在此保存私钥或口令。</span
                 >
+              </div>
+              <div v-else-if="!fixture" class="auth-note">
+                <span class="auth-note-text">
+                  登录时通过系统窗口选择 OpenSSH Ed25519 私钥{{
+                    draft.auth === 'cert' ? '和匹配的用户证书' : ''
+                  }}。每次连接单独选择，不保存文件路径或私钥口令。
+                </span>
               </div>
               <div v-else class="form-grid">
                 <label v-if="draft.auth === 'cert'" class="fld"

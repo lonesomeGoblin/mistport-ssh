@@ -1,6 +1,6 @@
 import { verifyHost } from './verification'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { Host } from '../domain/types'
+import { isAuthMethod, type Host } from '../domain/types'
 
 export interface Gateway {
   readonly fixture: boolean
@@ -41,9 +41,9 @@ function isProfile(value: unknown): value is Host {
     )
   )
     return false
-  // Until native key selection is available, paths and key material never cross IPC.
+  // Only the native picker has access to paths and key material.
   return (
-    (value.auth === 'password' || value.auth === 'agent') &&
+    isAuthMethod(value.auth) &&
     value.key === '' &&
     value.cert === '' &&
     typeof value.id === 'string' &&

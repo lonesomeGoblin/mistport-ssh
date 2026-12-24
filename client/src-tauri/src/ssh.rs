@@ -34,6 +34,7 @@ pub(crate) struct AppError {
 fn failure(id: &str, code: &'static str) -> AppError {
     let (retryable, safe_message) = match code {
         "changed" => (false, "登录前主机指纹已变更，已阻止认证，请重新核验"),
+        "identity" => (true, "无法使用指定的本机私钥或用户证书"),
         "credential" => (true, "系统凭据不可用，请核对用户名或重新输入"),
         "save" => (true, "凭据未能保存，终端已关闭"),
         "agent" => (true, "请检查系统 SSH Agent，并仅加载一个 Ed25519 身份"),

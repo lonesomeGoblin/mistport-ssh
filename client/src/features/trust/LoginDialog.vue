@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { authentication } from '../directory/hosts'
 import type { Host } from '../../domain/types'
 import type { Address } from '../../domain/liveSessions'
 import { loginHost } from '../../gateways/login'
@@ -64,16 +65,23 @@ onBeforeUnmount(() => {
         >
       </dd>
       <dt>认证方式</dt>
-      <dd>{{ host.auth === 'agent' ? 'SSH Agent' : '密码' }}</dd>
+      <dd>{{ authentication[host.auth] }}</dd>
     </dl>
     <p v-if="message" role="alert">{{ message }}</p>
     <p v-else-if="pending" role="status">
       {{
-        stopping ? '正在取消。如系统凭据窗口仍打开，请将它关闭。' : '正在核对服务器身份并请求终端。'
+        stopping
+          ? '正在取消。如文件或凭据窗口仍打开，请将它关闭。'
+          : '正在核对服务器身份并请求终端。'
       }}
     </p>
     <p v-else-if="host.auth === 'agent'">
       使用系统 SSH Agent 中唯一的 Ed25519 身份登录。不会转发 Agent。
+    </p>
+    <p v-else-if="host.auth === 'key' || host.auth === 'cert'">
+      请在系统窗口选择本机 OpenSSH Ed25519 私钥{{
+        host.auth === 'cert' ? '，再选择匹配的 OpenSSH 用户证书' : ''
+      }}。加密私钥需输入口令，仅本次使用。
     </p>
     <p v-else>
       可使用本机已保存的密码。没有可用凭据时，系统会打开凭据窗口。只有勾选保存且登录成功后才会保存密码。
@@ -98,7 +106,7 @@ onBeforeUnmount(() => {
           打开凭据窗口
         </button>
         <button type="button" class="modal-btn primary" @click="submit(false)">
-          登录并打开终端
+          {{ host.auth === 'key' || host.auth === 'cert' ? '选择文件并登录' : '登录并打开终端' }}
         </button>
       </template>
     </footer>
