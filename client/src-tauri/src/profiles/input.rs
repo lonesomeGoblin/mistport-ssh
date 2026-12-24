@@ -23,7 +23,7 @@ fn valid_text(input: &str, limit: usize) -> bool {
         })
 }
 
-fn valid_address(value: &str) -> bool {
+pub(super) fn valid_address(value: &str) -> bool {
     if value.parse::<IpAddr>().is_ok() {
         return true;
     }

@@ -17,7 +17,7 @@ pnpm --dir client run build
 pnpm --dir client run production
 ```
 
-样例服务使用 127.0.0.1:1421 和独立应用标识，产物写入 `dist-fixture`。普通开发服务使用 127.0.0.1:1420，产物写入 `dist`。两者均未连接真实服务器。单元覆盖率不含浏览器测试。截图驱动只采集候选图，原始基准与精确比对由维护方分开核验。
+样例服务使用 127.0.0.1:1421 和独立应用标识，产物写入 `dist-fixture`。普通开发服务使用 127.0.0.1:1420，产物写入 `dist`。仅通过浏览器使用这两个页面时，均无法访问本机 SSH 服务。单元覆盖率不含浏览器测试。截图驱动只采集候选图，原始基准与精确比对由维护方分开核验。
 
 The sample server uses port 1421 and writes to `dist-fixture`. The default server uses port 1420 and writes to `dist`. Both bind to loopback. Coverage reflects the unit suite. Scene capture collects candidates only. Maintainers verify pixel parity against a separate approved baseline.
 
@@ -44,9 +44,13 @@ cargo test --manifest-path client/src-tauri/Cargo.toml --locked
 pnpm --dir client exec tauri dev
 ```
 
-普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。只可选密码或 SSH Agent 作为配置项，凭据输入和远程连接尚未开放。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
+普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。只可选密码或 SSH Agent 作为配置项，凭据输入和远程登录尚未开放。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
 
-Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Password and SSH Agent are preferences. Credential entry and connections are unavailable. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
+Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Password and SSH Agent are preferences. Credential entry and SSH login are unavailable. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
+
+普通桌面版选择「核对主机指纹」或「保存并核验指纹」、双击或按 Enter 会向已保存的直连地址发起真实 SSH 握手并断开。只在获准的测试主机上使用。首次使用需经独立可信渠道逐字核对完整 SHA256 指纹。确认后本机 SQLite 按地址和端口保存算法与指纹。密钥变化会阻止继续。当前支持 Ed25519，跳板配置不会绕过跳板直连。首次打开旧版主机库会事务性升级至 v2，旧版程序无法打开升级后的库。测试前请先退出应用，备份独立测试目录。如需回退，在另一目录使用备份和旧版程序。
+
+In the standard desktop build, double-clicking a host, pressing Enter or choosing **核对主机指纹** or **保存并核验指纹** starts a real SSH handshake and disconnects before login. Use only an authorized test server. Confirm the entire SHA256 fingerprint independently before accepting. The local database pins the Ed25519 identity by address and port. Changes are blocked. Jump profiles never fall back to a direct connection. Before opening an older database, close the app and back up the test directory. Opening upgrades it to schema v2 in a transaction. For rollback use a separate copy of the backup with the old build.
 
 退出上述开发进程后，在单独的 PowerShell 窗口运行样例模式。Run the fixture in another shell after stopping the default client.
 

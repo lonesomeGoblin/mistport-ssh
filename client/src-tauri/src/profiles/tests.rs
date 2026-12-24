@@ -1,6 +1,9 @@
 use super::*;
 use std::path::PathBuf;
 
+#[path = "trust_tests.rs"]
+mod trust_tests;
+
 struct TestDb(PathBuf);
 
 impl TestDb {
@@ -201,6 +204,7 @@ fn leave_foreign_and_newer_databases_intact() {
     for setup in [
         "CREATE TABLE unrelated(v)",
         "PRAGMA user_version=2",
+        "PRAGMA user_version=3",
         "PRAGMA application_id=42",
     ] {
         let path = TestDb::new();
@@ -247,8 +251,7 @@ fn a_matching_version_cannot_disguise_a_different_schema() {
         .unwrap();
     db.pragma_update(None, "application_id", APPLICATION_ID)
         .unwrap();
-    db.pragma_update(None, "user_version", SCHEMA_VERSION)
-        .unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
     drop(db);
     assert_eq!(
         ProfileStore::open(&path.0).err().as_deref(),

@@ -5,18 +5,20 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, time::Duration};
 
 mod input;
+mod trust;
+pub(crate) use trust::HostKey;
 #[cfg(test)]
 mod tests;
 
 const APPLICATION_ID: i32 = 0x4d50_5353;
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 const UNAVAILABLE: &str = "本机主机库不可用";
 const INCOMPATIBLE: &str = "无法识别主机库或版本不兼容";
 const CONFLICT: &str = "配置已变更，请重新加载后再试";
 const INVALID_JUMP: &str = "请选择有效的单跳主机";
 const DUPLICATE: &str = "已存在同名连接";
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub id: String,
@@ -58,12 +60,12 @@ const CREATE_PROFILES: &str = "
         favorite INTEGER NOT NULL CHECK (favorite IN (0, 1))
     ) STRICT;";
 
-const LIST: &str = "
+const SELECT_PROFILES: &str = "
     SELECT id, version, name, group_name, host, port, username, auth, jump_id, tags, favorite, name_key,
            jump_id IS NULL OR EXISTS (
                SELECT 1 FROM profiles AS gate WHERE gate.id=profiles.jump_id AND gate.jump_id IS NULL
            )
-    FROM profiles ORDER BY rowid";
+    FROM profiles";
 
 fn unavailable(_: rusqlite::Error) -> String {
     UNAVAILABLE.into()
@@ -115,6 +117,20 @@ fn prepare_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn verify_table(tx: &Transaction<'_>, table: &str, expected: &str) -> Result<(), String> {
+    let schema: String = tx
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name=?1",
+            [table],
+            |row| row.get(0),
+        )
+        .map_err(|_| INCOMPATIBLE)?;
+    if schema != expected.trim().trim_end_matches(';') {
+        return Err(INCOMPATIBLE.into());
+    }
+    Ok(())
+}
+
 fn migrate(tx: &Transaction<'_>) -> Result<(), String> {
     let app: i32 = tx
         .query_row("PRAGMA application_id", [], |row| row.get(0))
@@ -134,24 +150,72 @@ fn migrate(tx: &Transaction<'_>) -> Result<(), String> {
             tx.execute_batch(CREATE_PROFILES).map_err(unavailable)?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)
                 .map_err(unavailable)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)
-                .map_err(unavailable)?;
         }
-        (APPLICATION_ID, SCHEMA_VERSION, 1) => {
-            let schema: String = tx
-                .query_row(
-                    "SELECT sql FROM sqlite_schema WHERE type='table' AND name='profiles'",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|_| INCOMPATIBLE)?;
-            if schema != CREATE_PROFILES.trim().trim_end_matches(';') {
-                return Err(INCOMPATIBLE.into());
-            }
+        (APPLICATION_ID, 1, 1) => verify_table(tx, "profiles", CREATE_PROFILES)?,
+        (APPLICATION_ID, SCHEMA_VERSION, 2) => {
+            verify_table(tx, "profiles", CREATE_PROFILES)?;
+            verify_table(tx, "host_keys", trust::CREATE_HOST_KEYS)?;
+            return trust::check_table(tx);
         }
         _ => return Err(INCOMPATIBLE.into()),
     }
+    tx.execute_batch(trust::CREATE_HOST_KEYS)
+        .map_err(unavailable)?;
+    if version == 1 {
+        // A malformed legacy profile must roll the entire upgrade back.
+        read_profiles(tx, None)?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(unavailable)?;
     Ok(())
+}
+
+fn read_profiles(db: &Connection, id: Option<&str>) -> Result<Vec<Profile>, String> {
+    let predicate = if id.is_some() {
+        "WHERE id=?1"
+    } else {
+        "ORDER BY rowid"
+    };
+    let mut stmt = db
+        .prepare(&format!("{SELECT_PROFILES} {predicate}"))
+        .map_err(unavailable)?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(id), |row| {
+            Ok((
+                Profile {
+                    id: row.get(0)?,
+                    version: row.get(1)?,
+                    name: row.get(2)?,
+                    group: row.get(3)?,
+                    host: row.get(4)?,
+                    port: row.get::<_, u16>(5)?.to_string(),
+                    user: row.get(6)?,
+                    auth: row.get(7)?,
+                    jump: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    tags: row.get(9)?,
+                    favorite: row.get(10)?,
+                    key: String::new(),
+                    cert: String::new(),
+                    used: String::new(),
+                    order: 0,
+                },
+                row.get::<_, String>(11)?,
+                row.get::<_, bool>(12)?,
+            ))
+        })
+        .map_err(unavailable)?;
+    rows.map(|row| {
+        let (mut p, name_key, valid_jump) = row.map_err(unavailable)?;
+        p.validate()?;
+        if p.name.to_lowercase() != name_key {
+            return Err(INCOMPATIBLE.into());
+        }
+        if !valid_jump {
+            return Err(INVALID_JUMP.into());
+        }
+        Ok(p)
+    })
+    .collect()
 }
 
 impl ProfileStore {
@@ -177,44 +241,7 @@ impl ProfileStore {
     }
 
     pub fn list(&self) -> Result<Vec<Profile>, String> {
-        let mut stmt = self.db.prepare(LIST).map_err(unavailable)?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((
-                    Profile {
-                        id: row.get(0)?,
-                        version: row.get(1)?,
-                        name: row.get(2)?,
-                        group: row.get(3)?,
-                        host: row.get(4)?,
-                        port: row.get::<_, u16>(5)?.to_string(),
-                        user: row.get(6)?,
-                        auth: row.get(7)?,
-                        jump: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
-                        tags: row.get(9)?,
-                        favorite: row.get(10)?,
-                        key: String::new(),
-                        cert: String::new(),
-                        used: String::new(),
-                        order: 0,
-                    },
-                    row.get::<_, String>(11)?,
-                    row.get::<_, bool>(12)?,
-                ))
-            })
-            .map_err(unavailable)?;
-        rows.map(|row| {
-            let (mut p, name_key, valid_jump) = row.map_err(unavailable)?;
-            p.validate()?;
-            if p.name.to_lowercase() != name_key {
-                return Err(INCOMPATIBLE.into());
-            }
-            if !valid_jump {
-                return Err(INVALID_JUMP.into());
-            }
-            Ok(p)
-        })
-        .collect()
+        read_profiles(&self.db, None)
     }
 
     pub fn save(&mut self, mut p: Profile) -> Result<Profile, String> {

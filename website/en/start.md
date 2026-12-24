@@ -34,4 +34,4 @@ Choose **新建连接** (New connection). Use `lab-a`, `lab.example.invalid` and
 
 The form shows password, private key, SSH Agent and certificate modes. Certificate mode needs a certificate path and a key selection. Review sample fields only. Do not select real key files. Open the details for the sample database host found by searching for `db` to inspect a single-hop route. Cycles and nested hops are disallowed.
 
-The preview does not authenticate or show real fingerprints. For future live connections, verify the fingerprint of each jump host and destination through a trusted channel before first use. Stop and investigate any change. See [security and privacy](./privacy.md).
+The offline sample does not authenticate or show real fingerprints. In the standard desktop app, **核对主机指纹** starts a real SSH handshake with the saved direct host. Use only authorized test servers. For future live connections, verify the fingerprint of each jump host and destination through a trusted channel before first use. Stop and investigate any change. See [security and privacy](./privacy.md).

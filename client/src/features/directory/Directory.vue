@@ -183,6 +183,7 @@ defineExpose({ create, reset })
       @settings="emit('settings')"
     />
     <HostTable
+      :fixture
       ref="table"
       :rows="rows"
       :load-state="loadState"
@@ -199,6 +200,7 @@ defineExpose({ create, reset })
       @favorite="toggleFavorite"
     />
     <HostDetails
+      :fixture
       :host="selected"
       :jump-name="jumpName"
       :open="detailsOpen"

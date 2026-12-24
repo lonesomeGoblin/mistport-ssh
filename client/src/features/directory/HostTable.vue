@@ -7,6 +7,7 @@ import FavoriteButton from './FavoriteButton.vue'
 import HostSummary from './HostSummary.vue'
 
 defineProps<{
+  fixture: boolean
   rows: Host[]
   loadState: LoadState
   pickedId?: string
@@ -93,7 +94,8 @@ defineExpose({ revealSelection })
       </div>
     </div>
     <div class="file-statusbar">
-      <span>单击查看详情，双击打开终端</span><span class="status-right">↑ ↓ 选择　Enter 连接</span>
+      <span>单击查看详情，双击{{ fixture ? '打开终端' : '核验指纹' }}</span
+      ><span class="status-right">↑ ↓ 选择　Enter {{ fixture ? '连接' : '核验' }}</span>
     </div>
   </main>
 </template>

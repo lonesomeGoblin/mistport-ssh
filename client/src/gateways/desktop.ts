@@ -1,8 +1,10 @@
+import { verifyHost } from './verification'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Host } from '../domain/types'
 
 export interface Gateway {
   readonly fixture: boolean
+  readonly verify?: typeof verifyHost
   initialHosts(): Host[] | Promise<Host[]>
   open(host: Host, signal: AbortSignal): Promise<void>
   save(host: Host): Host | Promise<Host>
@@ -66,6 +68,7 @@ function savedProfile(value: unknown): Host {
 
 export class DesktopGateway implements Gateway {
   readonly fixture = false
+  readonly verify = verifyHost
 
   async initialHosts(): Promise<Host[]> {
     if (!isTauri()) throw new Error('需要桌面环境')
@@ -83,7 +86,7 @@ export class DesktopGateway implements Gateway {
   }
 
   async open(): Promise<never> {
-    throw new Error('当前开发版尚未接入 SSH 服务')
+    throw new Error('当前开发版尚未开放 SSH 登录')
   }
 
   async save(input: Host): Promise<Host> {

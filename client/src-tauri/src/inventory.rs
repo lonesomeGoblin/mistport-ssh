@@ -38,7 +38,7 @@ pub(crate) fn verified_app(window: &WebviewWindow) -> Result<AppHandle, String> 
     Ok(app.clone())
 }
 
-async fn access<T: Send + 'static>(
+pub(crate) async fn access<T: Send + 'static>(
     window: WebviewWindow,
     action: impl FnOnce(&mut ProfileStore) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

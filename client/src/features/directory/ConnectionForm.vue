@@ -306,7 +306,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
               :disabled="saving"
               @click="save(true)"
             >
-              保存并连接
+              {{ fixture ? '保存并连接' : '保存并核验指纹' }}
             </button>
           </div>
         </div>

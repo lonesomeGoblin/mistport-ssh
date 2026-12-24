@@ -24,11 +24,11 @@
     "security": {
       "capabilities": [
         {
-          "identifier": "local-inventory",
-          "description": "Local profile metadata for the main desktop webview",
+          "identifier": "local-hosts",
+          "description": "Local profiles and SSH host verification for the main desktop webview",
           "local": true,
           "webviews": ["main"],
-          "permissions": ["allow-profile-inventory"]
+          "permissions": ["allow-profile-inventory", "allow-host-verification"]
         }
       ],
       "csp": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost",

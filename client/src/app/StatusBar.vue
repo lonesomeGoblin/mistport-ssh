@@ -27,7 +27,7 @@ const fixture = import.meta.env.MODE === 'fixture'
         <path d="m9 12 2 2 4-4" />
       </svg>
       <span class="status-text">{{
-        fixture ? '模拟环境 · 不连接真实主机' : '开发版 · SSH 服务未接入'
+        fixture ? '模拟环境 · 不连接真实主机' : '开发版 · 仅核验 SSH 指纹'
       }}</span>
       <span class="sep"></span
       ><svg

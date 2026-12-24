@@ -5,7 +5,13 @@ import { authLabel } from './hosts'
 import FavoriteButton from './FavoriteButton.vue'
 import HostSummary from './HostSummary.vue'
 
-const props = defineProps<{ host?: Host; jumpName: string; connected: boolean; open: boolean }>()
+const props = defineProps<{
+  fixture: boolean
+  host?: Host
+  jumpName: string
+  connected: boolean
+  open: boolean
+}>()
 const emit = defineEmits<{
   dismiss: []
   edit: [host: Host]
@@ -152,7 +158,7 @@ const details = computed(() => {
         >
           <path d="M4 5l7 7-7 7M12 19h8" />
         </svg>
-        <span>{{ connected ? '返回工作台' : '连接并打开终端' }}</span>
+        <span>{{ connected ? '返回工作台' : fixture ? '连接并打开终端' : '核对主机指纹' }}</span>
       </button>
     </div>
   </aside>

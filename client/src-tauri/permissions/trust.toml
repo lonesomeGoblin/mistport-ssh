@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-host-verification"
+description = "Verify a saved SSH endpoint and respond to its one-time host identity prompt."
+commands.allow = ["ssh_verify", "ssh_accept", "ssh_cancel"]

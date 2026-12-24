@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
+import type { Host } from '../domain/types'
+import VerifyHost from '../features/trust/VerifyHost.vue'
 import type { Gateway } from '../gateways/desktop'
 import { useProfiles } from '../features/directory/useProfiles'
 import { useTerminalRegistry } from '../domain/terminals'
@@ -28,7 +30,12 @@ const pending = shallowRef(0)
 const aiHidden = shallowRef(innerWidth < 950)
 const theme = shallowRef('冷夜极光')
 const folder = shallowRef<string>()
-const unlocked = computed(() => !modal.value && !settings.value)
+const verifying = shallowRef<Host>()
+const unlocked = computed(() => !modal.value && !settings.value && !verifying.value)
+function finishVerification(message?: string) {
+  verifying.value = undefined
+  if (message) toast(message)
+}
 watchEffect(() => {
   document.body.classList.toggle('at-home', home.value)
   document.body.classList.toggle('has-live', liveIds.value.length > 0)
@@ -59,7 +66,13 @@ function openSettings() {
 }
 async function enter(id: string) {
   const host = hosts.value.find((h) => h.id === id)
-  if (!host) return
+  if (!host || verifying.value) return
+  if (gateway.verify) {
+    if (state.value !== 'ready') return toast('请等待主机库加载完成')
+    if (host.jump) return toast('暂未接入跳板登录，未直连目标主机')
+    verifying.value = host
+    return
+  }
   try {
     if (!(await registry.enter(host))) return
     markUsed(id)
@@ -171,6 +184,12 @@ onUnmounted(() => {
     @theme="theme = $event"
     @notify="toast"
     @directory="folder = $event"
+  />
+  <VerifyHost
+    v-if="verifying && gateway.verify"
+    :host="verifying"
+    :verify="gateway.verify"
+    @finish="finishVerification"
   />
   <OverlayHost ref="overlay" />
 </template>
