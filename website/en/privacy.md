@@ -5,6 +5,7 @@
 | Content | Handling |
 | --- | --- |
 | Hosts, favorites, file drafts and model settings | The sample session uses memory. Reloading restores initial examples |
+| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites and jump routes locally in plain text. Development uses a separate directory. Credential entry is unavailable |
 | Theme and cropped background | Stored in the current tab’s session storage. Remove the background to clear the picture |
 | Download folder | Displays a name after explicit selection. No remote transfer or file write occurs |
 | Terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |

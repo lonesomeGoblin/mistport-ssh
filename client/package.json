@@ -23,6 +23,7 @@
     "format": "prettier --check src tests vite.config.ts uno.config.ts"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
     "naive-ui": "2.45.3",
     "vue": "3.5.48"
   },

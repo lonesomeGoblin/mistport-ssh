@@ -22,7 +22,15 @@
       }
     ],
     "security": {
-      "capabilities": [],
+      "capabilities": [
+        {
+          "identifier": "local-inventory",
+          "description": "Local profile metadata for the main desktop webview",
+          "local": true,
+          "webviews": ["main"],
+          "permissions": ["allow-profile-inventory"]
+        }
+      ],
       "csp": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost",
       "devCsp": "default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420"
     }

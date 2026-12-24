@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-profile-inventory"
+description = "List and save local connection profiles without credential access."
+commands.allow = ["profiles_list", "profiles_save"]

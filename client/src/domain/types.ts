@@ -1,5 +1,6 @@
 export interface Host {
   id: string
+  version: number
   name: string
   group: string
   host: string

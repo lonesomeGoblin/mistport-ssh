@@ -13,6 +13,6 @@ pnpm --dir client install --frozen-lockfile --ignore-scripts
 pnpm --dir client fixture
 ```
 
-Open http://127.0.0.1:1421/ and choose a sample host. Returning to the directory preserves tabs and drafts. Reloading resets the sample workspace. The default development server on port 1420 starts with an empty inventory.
+Open http://127.0.0.1:1421/ and choose a sample host. Returning to the directory preserves tabs and drafts. Reloading resets the sample workspace. A browser cannot access the desktop inventory. Use the [Tauri development instructions](client/README.md) to save profiles, favorites and single-hop routes locally. SQLite stores metadata such as addresses and usernames in plain text. Use test data only.
 
 Read the [build guide](client/README.md), [contribution guide](CONTRIBUTING.md), [security policy](SECURITY.md), [roadmap](ROADMAP.md) and [change log](CHANGELOG.md). Original project code is licensed under [Apache-2.0](LICENSE). Third-party components retain their own licenses.

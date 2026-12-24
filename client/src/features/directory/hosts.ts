@@ -58,6 +58,7 @@ export function jumpChoices(hosts: readonly Host[], id: string) {
 export function emptyHost(): Host {
   return {
     id: '',
+    version: 0,
     name: '',
     group: '生产环境',
     host: '',

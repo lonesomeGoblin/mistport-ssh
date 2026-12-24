@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
 import type { Host } from '../../domain/types'
+import type { LoadState } from './useProfiles'
 import { authLabel, favorites, scopes } from './hosts'
 import FavoriteButton from './FavoriteButton.vue'
 import HostSummary from './HostSummary.vue'
 
 defineProps<{
   rows: Host[]
+  loadState: LoadState
   pickedId?: string
   live: ReadonlySet<string>
   detailsOpen: boolean
@@ -15,6 +17,7 @@ defineProps<{
 }>()
 const emit = defineEmits<{
   inspect: [id: string]
+  retry: []
   enter: [id: string]
   favorite: [id: string]
   sort: []
@@ -80,7 +83,12 @@ defineExpose({ revealSelection })
           @toggle="emit('favorite', $event)"
         />
       </div>
-      <div v-if="!rows.length" class="conn-empty">
+      <div v-if="loadState === 'loading'" class="conn-empty" role="status">正在加载主机库…</div>
+      <div v-else-if="loadState === 'failed'" class="conn-empty" role="alert">
+        <b>无法读取本机主机库</b><span>请在桌面应用中重试</span>
+        <button class="ghost-btn" type="button" @click="emit('retry')">重新加载</button>
+      </div>
+      <div v-else-if="!rows.length" class="conn-empty">
         <b>没有匹配的主机</b><span>换个关键词或分组试试</span>
       </div>
     </div>

@@ -4,7 +4,7 @@ import type { Host } from '../../domain/types'
 import MpSelect from '../../ui/MpSelect.vue'
 import { authentication, groups, jumpChoices, validateHost } from './hosts'
 
-const props = defineProps<{ host: Host; hosts: Host[]; fixture: boolean }>()
+const props = defineProps<{ host: Host; hosts: Host[]; fixture: boolean; saving: boolean }>()
 const emit = defineEmits<{
   cancel: []
   save: [host: Host, connect: boolean]
@@ -23,7 +23,9 @@ const keys = computed(() =>
   options([...new Set(props.hosts.map((host) => host.key).filter(Boolean))]),
 )
 if (!draft.key) draft.key = keys.value[0]?.value ?? ''
-const methods: Host['auth'][] = ['password', 'key', 'agent', 'cert']
+const methods: Host['auth'][] = props.fixture
+  ? ['password', 'key', 'agent', 'cert']
+  : ['password', 'agent']
 
 function moveAuth(event: KeyboardEvent) {
   const index = methods.indexOf(draft.auth)
@@ -41,15 +43,14 @@ function moveAuth(event: KeyboardEvent) {
 }
 
 function save(connect: boolean) {
+  if (props.saving) return
   const result = validateHost(draft, props.hosts)
   if (!result.valid) {
     emit('toast', result.message)
     card.value?.querySelector<HTMLElement>('#' + result.field)?.focus()
     return
   }
-  const host = result.host
-  if (!host.id) host.id = crypto.randomUUID()
-  emit('save', host, connect)
+  emit('save', result.host, connect)
 }
 
 onMounted(() => nameField.value?.focus({ preventScroll: true }))
@@ -67,6 +68,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
         class="conn-form-card"
         role="dialog"
         aria-modal="true"
+        :aria-busy="saving"
         aria-labelledby="connFormTitle"
         ref="card"
       >
@@ -80,6 +82,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
           <button
             class="icon-btn"
             id="closeConnectionForm"
+            :disabled="saving"
             type="button"
             aria-label="关闭连接表单"
             @click="emit('cancel')"
@@ -99,7 +102,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
             </svg>
           </button>
         </div>
-        <div class="conn-form-body">
+        <div class="conn-form-body" :inert="saving">
           <section class="form-section">
             <div class="form-section-title">基本信息</div>
             <div class="form-grid indent">
@@ -161,7 +164,13 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
           </section>
           <section class="form-section">
             <div class="form-section-title">认证方式</div>
-            <div class="auth-tabs" role="tablist" aria-label="认证方式" @keydown="moveAuth">
+            <div
+              class="auth-tabs"
+              :style="fixture ? undefined : { gridTemplateColumns: 'repeat(2, 1fr)' }"
+              role="tablist"
+              aria-label="认证方式"
+              @keydown="moveAuth"
+            >
               <button
                 v-for="method in methods"
                 :key="method"
@@ -269,21 +278,34 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
         </div>
         <div class="conn-form-foot">
           <span class="form-foot-note">{{
-            fixture ? '凭据仅保存在本机' : '暂未启用配置保存'
+            saving ? '正在保存…' : fixture ? '凭据仅保存在本机' : '仅保存连接配置'
           }}</span>
           <div class="form-foot-actions">
             <button
               class="modal-btn"
               id="cancelConnectionForm"
+              :disabled="saving"
               type="button"
               @click="emit('cancel')"
             >
               取消
             </button>
-            <button class="modal-btn" id="saveConnection" type="button" @click="save(false)">
+            <button
+              class="modal-btn"
+              id="saveConnection"
+              type="button"
+              :disabled="saving"
+              @click="save(false)"
+            >
               保存
             </button>
-            <button class="modal-btn primary" id="saveAndConnect" type="button" @click="save(true)">
+            <button
+              class="modal-btn primary"
+              id="saveAndConnect"
+              type="button"
+              :disabled="saving"
+              @click="save(true)"
+            >
               保存并连接
             </button>
           </div>

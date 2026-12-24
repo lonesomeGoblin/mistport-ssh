@@ -7,6 +7,7 @@ export class FixtureGateway implements Gateway {
     return [
       {
         id: 'c1',
+        version: 1,
         name: 'prod-web-01',
         host: '10.0.12.8',
         user: 'deploy',
@@ -23,6 +24,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c2',
+        version: 1,
         name: 'prod-db-01',
         host: '10.0.12.21',
         user: 'dba',
@@ -39,6 +41,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c3',
+        version: 1,
         name: 'bastion-01',
         host: '203.0.113.7',
         user: 'ops',
@@ -55,6 +58,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c4',
+        version: 1,
         name: 'prod-cache-01',
         host: '10.0.12.30',
         user: 'deploy',
@@ -71,6 +75,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c5',
+        version: 1,
         name: 'staging-api',
         host: '10.0.14.6',
         user: 'deploy',
@@ -87,6 +92,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c6',
+        version: 1,
         name: 'staging-db-01',
         host: '10.0.14.9',
         user: 'dba',
@@ -103,6 +109,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c7',
+        version: 1,
         name: 'staging-worker',
         host: '10.0.14.12',
         user: 'deploy',
@@ -119,6 +126,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c8',
+        version: 1,
         name: 'dev-sandbox',
         host: '192.168.56.10',
         user: 'dev',
@@ -135,6 +143,7 @@ export class FixtureGateway implements Gateway {
       },
       {
         id: 'c9',
+        version: 1,
         name: 'homelab',
         host: '192.168.56.20',
         user: 'root',
@@ -155,6 +164,6 @@ export class FixtureGateway implements Gateway {
     signal.throwIfAborted()
   }
   save(host: Host) {
-    return { ...host }
+    return { ...host, id: host.id || crypto.randomUUID(), version: host.version + 1 }
   }
 }

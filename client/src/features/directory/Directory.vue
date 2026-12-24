@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { Host } from '../../domain/types'
+import type { LoadState } from './useProfiles'
 import { all, emptyHost, favorites, filterHosts, inScope, scopes } from './hosts'
 import ConnectionForm from './ConnectionForm.vue'
 import HostDetails from './HostDetails.vue'
@@ -9,6 +10,8 @@ import HostTable from './HostTable.vue'
 
 const props = defineProps<{
   hosts: Host[]
+  loadState: LoadState
+  persist: (input: Host) => Promise<Host | undefined>
   liveIds: string[]
   query: string
   visible: boolean
@@ -17,8 +20,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   enter: [id: string]
   disconnect: [id: string]
-  save: [host: Host, connect: boolean]
-  favorite: [id: string]
+  saved: [id: string, connect: boolean]
+  retry: []
   settings: []
   toast: [message: string]
   modal: [open: boolean]
@@ -29,6 +32,7 @@ const recentFirst = shallowRef(true)
 const pickedId = shallowRef<string>()
 const detailsOpen = shallowRef(false)
 const editing = shallowRef<Host>()
+const saving = shallowRef(false)
 const filters = computed(() =>
   scopes.map((name) => ({ name, count: inScope(props.hosts, name).length })),
 )
@@ -80,9 +84,11 @@ function enter(id: string) {
 }
 
 async function toggleFavorite(id: string) {
+  const host = props.hosts.find((item) => item.id === id)
+  if (!host) return
   const removed = scope.value === favorites
-  emit('favorite', id)
-  if (!removed) return
+  const updated = await props.persist({ ...host, favorite: !host.favorite })
+  if (!updated || !removed || scope.value !== favorites || editing.value || !props.visible) return
   await nextTick()
   if (!table.value?.revealSelection(true)) document.getElementById('findHost')?.focus()
 }
@@ -91,7 +97,7 @@ let opener: HTMLElement | undefined
 function edit(host: Host) {
   if (editing.value) return
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  editing.value = host
+  editing.value = { ...host }
   emit('modal', true)
 }
 
@@ -107,12 +113,22 @@ function closeForm() {
   void nextTick(() => target?.focus({ preventScroll: true }))
 }
 
-// Only a successful gateway response may dismiss the draft.
-function saved(id: string, connect: boolean) {
-  scope.value = all
-  pickedId.value = id
-  if (connect) dismiss()
-  closeForm()
+// Only the editor that submitted this draft may close or start a connection.
+async function save(host: Host, connect: boolean) {
+  const editor = editing.value
+  if (!editor || saving.value) return
+  saving.value = true
+  try {
+    const saved = await props.persist(host)
+    if (!saved || editing.value !== editor) return
+    scope.value = all
+    pickedId.value = saved.id
+    if (connect) dismiss()
+    closeForm()
+    emit('saved', saved.id, connect)
+  } finally {
+    saving.value = false
+  }
 }
 
 async function onKey(event: KeyboardEvent) {
@@ -148,8 +164,11 @@ async function onKey(event: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', onKey))
-onUnmounted(() => window.removeEventListener('keydown', onKey))
-defineExpose({ create, reset, saved })
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
+  editing.value = undefined
+})
+defineExpose({ create, reset })
 </script>
 
 <template>
@@ -166,6 +185,8 @@ defineExpose({ create, reset, saved })
     <HostTable
       ref="table"
       :rows="rows"
+      :load-state="loadState"
+      @retry="emit('retry')"
       :picked-id="pickedId"
       :live="live"
       :details-open="detailsOpen"
@@ -193,8 +214,9 @@ defineExpose({ create, reset, saved })
       :host="editing"
       :hosts="hosts"
       :fixture="fixture"
-      @cancel="closeForm"
-      @save="(host, connect) => emit('save', host, connect)"
+      :saving
+      @cancel="!saving && closeForm()"
+      @save="save"
       @toast="emit('toast', $event)"
     />
   </div>

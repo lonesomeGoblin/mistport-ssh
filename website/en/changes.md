@@ -3,6 +3,7 @@
 ## In development · Unreleased
 
 - The directory includes groups, search, favorites and host details.
+- The desktop app saves profiles and single-hop routes locally. After a conflicting edit, the list refreshes and the form retains the unsaved draft.
 - Sample workspaces provide terminal tabs, file drafts, monitoring, a download queue and a model chooser.
 - Four themes, accent colors and background cropping are available.
 

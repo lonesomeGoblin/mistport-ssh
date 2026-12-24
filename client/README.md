@@ -44,6 +44,10 @@ cargo test --manifest-path client/src-tauri/Cargo.toml --locked
 pnpm --dir client exec tauri dev
 ```
 
+普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。只可选密码或 SSH Agent 作为配置项，凭据输入和远程连接尚未开放。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
+
+Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Password and SSH Agent are preferences. Credential entry and connections are unavailable. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
+
 退出上述开发进程后，在单独的 PowerShell 窗口运行样例模式。Run the fixture in another shell after stopping the default client.
 
 ```powershell

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
 import type { Gateway } from '../gateways/desktop'
-import type { Host } from '../domain/types'
+import { useProfiles } from '../features/directory/useProfiles'
 import { useTerminalRegistry } from '../domain/terminals'
 import Directory from '../features/directory/Directory.vue'
 import Workbench from '../features/workbench/Workbench.vue'
@@ -12,13 +12,13 @@ import StatusBar from './StatusBar.vue'
 import OverlayHost from './OverlayHost.vue'
 const { gateway } = defineProps<{ gateway: Gateway }>()
 const { fixture } = gateway
-const hosts = shallowRef(gateway.initialHosts())
 const registry = useTerminalRegistry(gateway)
 const { tabs, active, liveIds } = registry
 const directory = useTemplateRef('directory')
 const desk = useTemplateRef('desk')
 const title = useTemplateRef('title')
 const overlay = useTemplateRef('overlay')
+const { hosts, state, retry, save, markUsed } = useProfiles(gateway, toast)
 const query = shallowRef('')
 const home = shallowRef(true)
 const modal = shallowRef(false)
@@ -57,40 +57,20 @@ function openSettings() {
   queue.value = false
   settings.value = true
 }
-function replace(host: Host) {
-  const others = hosts.value.filter((h) => h.id !== host.id)
-  hosts.value = [host, ...others].sort((a, b) => b.order - a.order)
-}
 async function enter(id: string) {
   const host = hosts.value.find((h) => h.id === id)
   if (!host) return
   try {
     if (!(await registry.enter(host))) return
-    const current = hosts.value.find((item) => item.id === id)
-    if (current) replace({ ...current, order: Date.now(), used: '刚刚' })
+    markUsed(id)
     home.value = false
   } catch {
     toast('无法打开终端，请检查连接配置和服务状态')
   }
 }
-function save(host: Host, connect: boolean) {
-  try {
-    replace(gateway.save(host))
-    query.value = ''
-    directory.value?.saved(host.id, connect)
-    if (connect) void enter(host.id)
-  } catch {
-    toast('主机库不可用，配置未保存')
-  }
-}
-function favorite(id: string) {
-  const host = hosts.value.find((h) => h.id === id)
-  if (!host) return
-  try {
-    replace(gateway.save({ ...host, favorite: !host.favorite }))
-  } catch {
-    toast('未能更新收藏')
-  }
+function saved(id: string, connect: boolean) {
+  query.value = ''
+  if (connect) void enter(id)
 }
 async function search(event: KeyboardEvent) {
   if (
@@ -174,8 +154,10 @@ onUnmounted(() => {
       :fixture
       @enter="enter"
       @disconnect="disconnect"
-      @favorite="favorite"
-      @save="save"
+      :load-state="state"
+      :persist="save"
+      @retry="retry"
+      @saved="saved"
       @settings="openSettings"
       @modal="modal = $event"
       @toast="toast"
