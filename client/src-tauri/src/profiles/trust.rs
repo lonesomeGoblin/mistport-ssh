@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::{CONFLICT, Profile, ProfileStore, read_profiles, unavailable};
+use super::{Profile, ProfileStore, unavailable, verified_profile};
 
 pub(super) const CREATE_HOST_KEYS: &str = "
     CREATE TABLE host_keys (
@@ -82,12 +82,7 @@ struct Endpoint {
 
 impl Endpoint {
     fn verified(db: &Connection, profile: &Profile) -> Result<Self, String> {
-        let saved = read_profiles(db, Some(&profile.id))?
-            .pop()
-            .ok_or(CONFLICT)?;
-        if saved != *profile {
-            return Err(CONFLICT.into());
-        }
+        let saved = verified_profile(db, profile)?;
         Ok(Self {
             host: canonical_host(&saved.host),
             port: saved.port.parse().map_err(|_| INVALID)?,

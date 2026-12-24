@@ -2,6 +2,7 @@
 //! Output is acknowledged after rendering, so a hidden or slow webview
 //! cannot accumulate an unbounded queue of terminal data.
 use super::{AppError, failure, transport::Link, verified_app};
+use crate::{inventory::access, profiles::Profile};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -26,6 +27,7 @@ const REQUEST: Duration = Duration::from_secs(12);
 type Write = ChannelWriteHalf<client::Msg>;
 
 struct Terminal {
+    pending_login: Option<Profile>,
     input: Arc<Write>,
     output: Option<ChannelReadHalf>,
     ack: mpsc::Sender<u64>,
@@ -58,9 +60,16 @@ impl Address {
 }
 
 #[derive(Serialize)]
-pub(crate) struct Data {
-    seq: u64,
-    bytes: Vec<u8>,
+#[serde(untagged)]
+pub(crate) enum Data {
+    Login {
+        #[serde(rename = "loginMs")]
+        login_ms: Option<i64>,
+    },
+    Output {
+        seq: u64,
+        bytes: Vec<u8>,
+    },
 }
 
 async fn success(channel: &mut russh::Channel<client::Msg>) -> Result<(), ()> {
@@ -95,6 +104,7 @@ async fn initialize(mut channel: russh::Channel<client::Msg>) -> Result<Terminal
     let (read, write) = channel.split();
     let (ack, receipts) = mpsc::channel(1);
     Ok(Terminal {
+        pending_login: None,
         input: Arc::new(write),
         output: Some(read),
         ack,
@@ -155,6 +165,19 @@ impl Sessions {
                     .and_then(f)
             })
             .ok_or_else(|| address.error())
+    }
+
+    // Only the initial PTY carries the validated login snapshot. A cancelled
+    // or unclaimed address must not update the recent-connections list.
+    pub(super) fn pending_login(
+        &self,
+        address: &Address,
+        profile: Profile,
+    ) -> Result<(), AppError> {
+        self.with(address, |terminal| {
+            terminal.pending_login = Some(profile);
+            Some(())
+        })
     }
 
     pub(super) fn remove(&self, address: &Address) -> Option<Arc<Write>> {
@@ -275,7 +298,7 @@ async fn forward(
                 for bytes in data.chunks(1900) {
                     seq += 1;
                     events
-                        .send(Data {
+                        .send(Data::Output {
                             seq,
                             bytes: bytes.to_vec(),
                         })
@@ -305,13 +328,32 @@ pub(crate) async fn pty_stream(
 ) -> Result<Option<u32>, AppError> {
     let app = authorize(&window)?;
     let pool = app.state::<Sessions>();
-    let (read, receipts, mut stop) = pool.with(&address, |t| {
-        Some((t.output.take()?, t.receipts.take()?, t.stop.subscribe()))
+    let (read, receipts, mut stop, login) = pool.with(&address, |t| {
+        Some((
+            t.output.take()?,
+            t.receipts.take()?,
+            t.stop.subscribe(),
+            t.pending_login.take(),
+        ))
     })?;
-    let result = tokio::select! {
-        _ = stop.changed() => Ok(None),
-        result = forward(read,receipts,events) => result,
+    // A blocking SQLite transaction can commit even if the terminal closes
+    // while it waits for a lock. Always deliver its outcome to the directory.
+    let stream = async move {
+        if let Some(profile) = login {
+            // Losing the history write must not tear down an authenticated
+            // terminal. A null timestamp explicitly tells the UI to warn.
+            let login_ms = access(window, move |store| store.record_login(&profile))
+                .await
+                .ok();
+            events.send(Data::Login { login_ms }).map_err(|_| ())?;
+        }
+        tokio::select! {
+            biased;
+            _ = stop.changed() => Ok(None),
+            result = forward(read, receipts, events) => result,
+        }
     };
+    let result = stream.await;
     if let Some(write) = pool.remove(&address) {
         let _ = timeout(Duration::from_secs(1), write.close()).await;
     }

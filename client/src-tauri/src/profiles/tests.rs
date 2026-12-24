@@ -1,6 +1,8 @@
 use super::*;
 use std::path::PathBuf;
 
+#[path = "history_tests.rs"]
+mod history_tests;
 #[path = "trust_tests.rs"]
 mod trust_tests;
 
@@ -205,6 +207,7 @@ fn leave_foreign_and_newer_databases_intact() {
         "CREATE TABLE unrelated(v)",
         "PRAGMA user_version=2",
         "PRAGMA user_version=3",
+        "PRAGMA user_version=4",
         "PRAGMA application_id=42",
     ] {
         let path = TestDb::new();

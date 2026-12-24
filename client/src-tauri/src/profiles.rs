@@ -4,6 +4,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, time::Duration};
 
+mod history;
 mod input;
 mod trust;
 pub(crate) use trust::{HostKey, canonical_host};
@@ -11,7 +12,7 @@ pub(crate) use trust::{HostKey, canonical_host};
 mod tests;
 
 const APPLICATION_ID: i32 = 0x4d50_5353;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 const UNAVAILABLE: &str = "本机主机库不可用";
 const INCOMPATIBLE: &str = "无法识别主机库或版本不兼容";
 const CONFLICT: &str = "配置已变更，请重新加载后再试";
@@ -64,7 +65,8 @@ const SELECT_PROFILES: &str = "
     SELECT id, version, name, group_name, host, port, username, auth, jump_id, tags, favorite, name_key,
            jump_id IS NULL OR EXISTS (
                SELECT 1 FROM profiles AS gate WHERE gate.id=profiles.jump_id AND gate.jump_id IS NULL
-           )
+           ),
+           (SELECT login_ms FROM profile_logins WHERE profile_id=profiles.id)
     FROM profiles";
 
 fn unavailable(_: rusqlite::Error) -> String {
@@ -152,16 +154,24 @@ fn migrate(tx: &Transaction<'_>) -> Result<(), String> {
                 .map_err(unavailable)?;
         }
         (APPLICATION_ID, 1, 1) => verify_table(tx, "profiles", CREATE_PROFILES)?,
-        (APPLICATION_ID, SCHEMA_VERSION, 2) => {
+        (APPLICATION_ID, 2, 2) | (APPLICATION_ID, SCHEMA_VERSION, 3) => {
             verify_table(tx, "profiles", CREATE_PROFILES)?;
             verify_table(tx, "host_keys", trust::CREATE_HOST_KEYS)?;
-            return trust::check_table(tx);
+            trust::check_table(tx)?;
+            if version == SCHEMA_VERSION {
+                verify_table(tx, "profile_logins", history::CREATE_LOGINS)?;
+                return history::check_table(tx);
+            }
         }
         _ => return Err(INCOMPATIBLE.into()),
     }
-    tx.execute_batch(trust::CREATE_HOST_KEYS)
+    if version < 2 {
+        tx.execute_batch(trust::CREATE_HOST_KEYS)
+            .map_err(unavailable)?;
+    }
+    tx.execute_batch(history::CREATE_LOGINS)
         .map_err(unavailable)?;
-    if version == 1 {
+    if version != 0 {
         // A malformed legacy profile must roll the entire upgrade back.
         read_profiles(tx, None)?;
     }
@@ -201,12 +211,15 @@ fn read_profiles(db: &Connection, id: Option<&str>) -> Result<Vec<Profile>, Stri
                 },
                 row.get::<_, String>(11)?,
                 row.get::<_, bool>(12)?,
+                row.get::<_, Option<i64>>(13)?,
             ))
         })
         .map_err(unavailable)?;
     rows.map(|row| {
-        let (mut p, name_key, valid_jump) = row.map_err(unavailable)?;
+        let (mut p, name_key, valid_jump, login_ms) = row.map_err(unavailable)?;
         p.validate()?;
+        // Validation discards client-supplied history. Only storage may restore it.
+        p.order = login_ms.unwrap_or_default();
         if p.name.to_lowercase() != name_key {
             return Err(INCOMPATIBLE.into());
         }
@@ -216,6 +229,20 @@ fn read_profiles(db: &Connection, id: Option<&str>) -> Result<Vec<Profile>, Stri
         Ok(p)
     })
     .collect()
+}
+
+// A concurrent login changes history, never the configuration being verified.
+fn verified_profile(db: &Connection, profile: &Profile) -> Result<Profile, String> {
+    let saved = read_profiles(db, Some(&profile.id))?
+        .pop()
+        .ok_or(CONFLICT)?;
+    let mut snapshot = profile.clone();
+    snapshot.order = saved.order;
+    snapshot.used.clear();
+    if saved != snapshot {
+        return Err(CONFLICT.into());
+    }
+    Ok(saved)
 }
 
 impl ProfileStore {
@@ -290,6 +317,7 @@ impl ProfileStore {
                 (id, version, name, name_key, group_name, host, port, username, auth, jump_id, tags, favorite)
              VALUES (?1, ?12+1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULLIF(?9,''), ?10, ?11)"
         } else {
+            history::prepare_edit(&tx, &mut p)?;
             "UPDATE profiles SET version=version+1, name=?2, name_key=?3, group_name=?4,
                 host=?5, port=?6, username=?7, auth=?8, jump_id=NULLIF(?9,''), tags=?10, favorite=?11
              WHERE id=?1 AND version=?12"

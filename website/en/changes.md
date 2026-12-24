@@ -8,5 +8,6 @@
 - Four themes, accent colors and background cropping are available.
 - The desktop app checks direct SSH host identities and blocks changed keys.
 - The Windows development build opens multiple live terminals after separate login confirmation. Native credential prompts, storage and the system Agent still need verification.
+- Inventory schema v3 stores the latest login only after the first terminal attaches. Older builds cannot open it. Close the app and back up the test directory before upgrading.
 
 SFTP, AI services and desktop installers are pending. Testers with preview source can follow the [quick start](./start.md) to try the isolated sample. See the [roadmap](./roadmap.md) for upcoming checks.

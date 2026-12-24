@@ -16,6 +16,11 @@ defineProps<{
   recentFirst: boolean
   scope: string
 }>()
+const date = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+function lastUsed(host: Host) {
+  return host.used || (host.order ? date.format(host.order) : '从未连接')
+}
+
 const emit = defineEmits<{
   inspect: [id: string]
   retry: []
@@ -75,8 +80,12 @@ defineExpose({ revealSelection })
         />
         <span class="conn-group-tag">{{ host.group }}</span>
         <span class="conn-auth">{{ authLabel(host) }}</span>
-        <span class="last-used" :class="{ live: live.has(host.id) }">
-          {{ live.has(host.id) ? '已连接' : host.used || '从未连接' }}
+        <span
+          class="last-used"
+          :class="{ live: live.has(host.id) }"
+          :title="!fixture && host.order ? new Date(host.order).toLocaleString('zh-CN') : undefined"
+        >
+          {{ live.has(host.id) ? '已连接' : lastUsed(host) }}
         </span>
         <FavoriteButton
           :host="host"

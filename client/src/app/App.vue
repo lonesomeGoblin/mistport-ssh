@@ -28,7 +28,7 @@ const registry = sample ?? live
 const { tabs, active, liveIds } = registry
 const title = useTemplateRef('title')
 const overlay = useTemplateRef('overlay')
-const { hosts: profiles, state, retry, save, markUsed } = useProfiles(gateway, toast)
+const { hosts: profiles, state, retry, save, markUsed, trackLogin } = useProfiles(gateway, toast)
 const hosts = computed(() => (fixture ? profiles.value : profiles.value.map(live.visibleHost)))
 const query = shallowRef('')
 const home = shallowRef(true)
@@ -51,8 +51,7 @@ function connected(address: Address) {
   login.value = undefined
   if (!host) return
   try {
-    live.enter(host, address)
-    markUsed(host.id)
+    live.enter(host, address, trackLogin(host))
     home.value = false
   } catch {
     toast('无法接管终端，请重新连接')

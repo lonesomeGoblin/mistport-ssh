@@ -36,6 +36,15 @@ describe('本机主机库 IPC', () => {
     expect(await desktop.save({ ...loaded, favorite: true })).toEqual(next)
   })
 
+  it('收藏时不提交上次成功时间，只采纳后端已保存的值', async () => {
+    const expected = { ...stored, favorite: true, version: 2, order: 123456 }
+    vi.mocked(invoke).mockResolvedValueOnce(expected)
+    expect(await desktop.save({ ...stored, favorite: true, used: '伪造', order: 999 })).toEqual(
+      expected,
+    )
+    expect(invoke).toHaveBeenCalledWith('profiles_save', { input: { ...stored, favorite: true } })
+  })
+
   it('未登记的密钥路径与额外字段均不得送往主机库', async () => {
     const extra = { ...draft, extra: 'unexpected' }
     await expect(desktop.save(extra)).rejects.toThrow()
@@ -48,6 +57,8 @@ describe('本机主机库 IPC', () => {
       null,
       [draft],
       [stored, stored],
+      [{ ...stored, used: '伪造' }],
+      [{ ...stored, order: 8.64e15 + 1 }],
       [{ ...stored, port: 22 }],
       [{ ...stored, jump: 'b'.repeat(32) }],
     ]) {
@@ -74,6 +85,30 @@ function inventory(
 }
 
 describe('主机库异步确认', () => {
+  it('已提交的时间只能更新同一版本，迟到事件不能覆盖新时间或新配置', () => {
+    const p = inventory(() => [stored], vi.fn())
+    const previous = p.trackLogin(stored)
+    const latest = p.trackLogin(stored)
+    latest(42)
+    previous(40)
+    p.trackLogin({ ...stored, version: 2 })(99)
+    expect(p.hosts.value[0].order).toBe(42)
+    const delayed = p.trackLogin(stored)
+    p.close()
+    delayed(101)
+    expect(p.hosts.value[0].order).toBe(42)
+  })
+
+  it('系统时钟回拨时按会话先后采纳时间，旧会话的较大时间仍会被忽略', () => {
+    const p = inventory(() => [{ ...stored, order: 5000 }], vi.fn())
+    const first = p.trackLogin(stored)
+    const second = p.trackLogin(stored)
+    second(3000)
+    first(6000)
+    expect(p.hosts.value[0].order).toBe(3000)
+    p.close()
+  })
+
   it('加载失败保留失败状态，重试期间不写入，成功后显示已保存记录', async () => {
     const initial = vi
       .fn<() => Host[] | Promise<Host[]>>()

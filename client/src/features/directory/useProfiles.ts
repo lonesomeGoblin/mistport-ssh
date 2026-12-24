@@ -93,5 +93,18 @@ export function useProfiles(
     if (current) replace({ ...current, order: Date.now(), used: '刚刚' })
   }
 
-  return { hosts, state, retry, save, markUsed }
+  // Session order, not the wall clock, decides which receipt is current.
+  const latest = new Map<string, symbol>()
+  function trackLogin({ id, version }: Host) {
+    const ticket = Symbol()
+    latest.set(id, ticket)
+    return (time: number) => {
+      if (!active || latest.get(id) !== ticket) return
+      latest.delete(id)
+      const current = hosts.value.find((item) => item.id === id)
+      if (current?.version === version) replace({ ...current, order: time, used: '' })
+    }
+  }
+
+  return { hosts, state, retry, save, markUsed, trackLogin }
 }

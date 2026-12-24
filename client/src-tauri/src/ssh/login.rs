@@ -162,7 +162,7 @@ pub(crate) async fn ssh_login(
     let address = tokio::select! {
         biased;
         _ = &mut cancel => return Err(failure(&id,"cancelled")),
-        result = sessions.start(profile.id,link) => result.map_err(|_|failure(&id,"terminal"))?,
+        result = sessions.start(profile.id.clone(),link) => result.map_err(|_|failure(&id,"terminal"))?,
     };
     if let Err(error) = check.commit_login() {
         sessions.remove(&address);
@@ -178,5 +178,6 @@ pub(crate) async fn ssh_login(
             return Err(failure(&id, "save"));
         }
     }
+    sessions.pending_login(&address, profile)?;
     Ok(address)
 }

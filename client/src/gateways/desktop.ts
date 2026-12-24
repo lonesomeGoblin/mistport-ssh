@@ -57,12 +57,13 @@ function isProfile(value: unknown): value is Host {
     Number(value.port) <= 65535 &&
     typeof value.order === 'number' &&
     Number.isSafeInteger(value.order) &&
-    value.order >= 0
+    value.order >= 0 &&
+    value.order <= 8.64e15
   )
 }
 
 function savedProfile(value: unknown): Host {
-  if (!isProfile(value) || !value.id) throw new Error('主机库返回了无效的配置')
+  if (!isProfile(value) || !value.id || value.used !== '') throw new Error('主机库返回了无效的配置')
   return value
 }
 
@@ -86,12 +87,14 @@ export class DesktopGateway implements Gateway {
   }
 
   async open(): Promise<never> {
-    throw new Error('当前开发版尚未开放 SSH 登录')
+    throw new Error('请通过桌面指纹核验和登录窗口打开 SSH 终端')
   }
 
   async save(input: Host): Promise<Host> {
     if (!isTauri() || !isProfile(input)) throw new Error('无法保存主机配置')
-    const saved = savedProfile(await invoke<unknown>('profiles_save', { input }))
+    const saved = savedProfile(
+      await invoke<unknown>('profiles_save', { input: { ...input, order: 0, used: '' } }),
+    )
     if ((input.id && saved.id !== input.id) || saved.version !== input.version + 1) {
       throw new Error('主机库返回了不一致的标识或版本')
     }

@@ -5,7 +5,7 @@
 | Content | Handling |
 | --- | --- |
 | Hosts, favorites, file drafts and model settings | The sample session uses memory. Reloading restores initial examples |
-| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites and jump routes locally in plain text. Development uses a separate directory. The database contains no passwords |
+| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites, jump routes and the last successful login time locally in plain text. Development uses a separate directory. The database contains no passwords |
 | Theme and cropped background | Stored in the current tab’s session storage. Remove the background to clear the picture |
 | Download folder | Displays a name after explicit selection. No remote transfer or file write occurs |
 | Sample terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |
@@ -22,6 +22,8 @@ Double-clicking a host, pressing Enter, choosing **核对主机指纹** or using
 Login is a separate action. A fresh connection checks the pinned key again before authentication. Use isolated test accounts only. Password mode looks for a matching Windows generic credential. **打开凭据窗口** bypasses a saved password. Check the username and destination, then enter a temporary test password only in the system prompt. Saving requires explicit consent, successful authentication and a working terminal. Records start with `MistportSSH:password:v1:` and are scoped to build mode, profile, destination and fingerprint. Other programs running as the same Windows user may read them.
 
 OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled. Key files, user certificates and jump login are unavailable. Integration tests used a loopback server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+
+The first terminal attachment records the latest login. Renaming or favoriting preserves it. Changing the destination, account, authentication method or jump route clears affected timestamps. Verification alone and additional tabs do not update the time.
 
 Live terminal input goes to the selected host. Returning to the directory keeps the connection open. After disconnecting, output remains visible in the window. The app does not log terminal contents locally. Close the window after testing and handle saved credentials according to your test environment’s rules.
 

@@ -305,6 +305,44 @@ mod tests {
     }
 
     #[test]
+    fn native_generic_buffer_round_trip_does_not_touch_the_vault() {
+        use windows_sys::Win32::System::Com::CoTaskMemAlloc;
+
+        let destination = target();
+        let user = wide(&destination.user);
+        let temporary = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
+        let password = Zeroizing::new(wide(&temporary));
+        // Match the documented CredUI allocator so PromptBuffer owns the
+        // whole allocation even if packing fails or the test panics.
+        let capacity = 4096;
+        let mut buffer = PromptBuffer {
+            // SAFETY: Nonzero size. The pointer is checked before first use.
+            data: unsafe { CoTaskMemAlloc(capacity) },
+            size: capacity as u32,
+        };
+        assert!(!buffer.data.is_null());
+        let mut used = buffer.size;
+        // SAFETY: Both strings are terminated. The output has exactly
+        // capacity writable bytes and is never shared with the system vault.
+        let ok = unsafe {
+            std::ptr::write_bytes(buffer.data.cast::<u8>(), 0, capacity);
+            CredPackAuthenticationBufferW(
+                CRED_PACK_GENERIC_CREDENTIALS,
+                user.as_ptr(),
+                password.as_ptr(),
+                buffer.data.cast(),
+                &mut used,
+            )
+        };
+        assert_ne!(ok, 0);
+        assert!((1..=buffer.size).contains(&used));
+        buffer.size = used;
+        let decoded = destination.unpack(&buffer, false).unwrap();
+        assert!(!decoded.should_save());
+        assert!(decoded.expose() == temporary.as_str());
+    }
+
+    #[test]
     fn synthetic_records_must_match_the_exact_local_generic_target() {
         let destination = target();
         let mut name = wide(&destination.name);

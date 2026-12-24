@@ -60,6 +60,7 @@ export function createPty(
   write: (id: string, bytes: Uint8Array) => Promise<void>,
   exit: (code?: number) => void,
   notify: (message: string) => void,
+  onLogin?: (time: number) => void,
 ) {
   let started = false
   let closed = false
@@ -94,6 +95,24 @@ export function createPty(
   }
 
   async function receive(event: unknown) {
+    // The inventory transaction outlives a disconnect. Only this one-shot
+    // result can settle after close, never a byte of terminal output.
+    if (event && typeof event === 'object' && 'loginMs' in event) {
+      const value = event.loginMs
+      if (!onLogin || next !== 1 || Object.keys(event).length !== 1) return fail('终端登录状态无效')
+      const record = onLogin
+      onLogin = undefined
+      if (value === null) notify('连接已建立，但最近登录时间未能保存')
+      else if (
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value <= 8.64e15
+      )
+        record(value)
+      else fail('终端登录时间无效')
+      return
+    }
     if (closed) return
     const bytes = parsePacket(event, next)
     if (!bytes || rendering) return fail('终端输出顺序或内容无效，已停止该终端')

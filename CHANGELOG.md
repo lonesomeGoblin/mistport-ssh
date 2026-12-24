@@ -7,4 +7,5 @@
 - 新增中英文开发手册与本地全文搜索。Added bilingual preview guides and local search.
 - 普通桌面版可核对直连主机的 Ed25519 指纹，密钥变化时阻断。Desktop users can verify Ed25519 host identities. Changed keys are blocked.
 - Windows 开发版增加直连登录和多终端。原生凭据与 Agent 待实机验证。The Windows development build adds direct SSH login and multiple terminals. Native credentials and Agent verification are pending.
+- 首个终端接管后在本机记录最近登录时间，主机库事务迁移至 v3。The first terminal attachment records the latest login locally. The inventory migrates to schema v3 in a transaction.
 - 尚无可用安装包或自动更新。Installers and automatic updates are unavailable.

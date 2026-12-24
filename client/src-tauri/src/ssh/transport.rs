@@ -1,6 +1,8 @@
 //! Identity probes close before authentication. A login uses a fresh
 //! exchange pinned to the same trusted identity, including on reconnect.
 use crate::profiles::HostKey;
+#[cfg(any(windows, test))]
+use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::{
     client,
     keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
@@ -121,10 +123,19 @@ impl Link {
 
     #[cfg(windows)]
     pub(super) async fn agent(&mut self, user: &str) -> Result<bool, ()> {
-        use russh::keys::agent::{AgentIdentity, client::AgentClient};
-        let mut agent = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+        let agent = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
             .await
             .map_err(|_| ())?;
+        self.authenticate_agent(user, agent).await
+    }
+
+    #[cfg(any(windows, test))]
+    async fn authenticate_agent(
+        &mut self,
+        user: &str,
+        mut agent: AgentClient<impl AgentStream + Unpin + Send>,
+    ) -> Result<bool, ()> {
+        use russh::keys::agent::AgentIdentity;
         let binding = self.handle.agent_session_binding().ok_or(())?;
         agent.bind_session(binding, false).await.map_err(|_| ())?;
         let keys = agent.request_identities().await.map_err(|_| ())?;
@@ -148,6 +159,9 @@ impl Link {
         self.handle.channel_open_session().await
     }
 }
+
+#[cfg(test)]
+mod agent_tests;
 
 #[cfg(test)]
 mod tests {

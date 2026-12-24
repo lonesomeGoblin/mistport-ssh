@@ -1,13 +1,13 @@
 use super::*;
 
-fn key(value: &str) -> HostKey {
+pub(super) fn key(value: &str) -> HostKey {
     HostKey {
         algorithm: "ssh-ed25519".into(),
         fingerprint: format!("SHA256:{}A", value.repeat(42)),
     }
 }
 
-fn legacy(path: &TestDb) -> ProfileStore {
+pub(super) fn legacy(path: &TestDb) -> ProfileStore {
     let db = Connection::open(&path.0).unwrap();
     db.execute_batch(CREATE_PROFILES).unwrap();
     db.pragma_update(None, "application_id", APPLICATION_ID)
@@ -32,7 +32,7 @@ fn migrate_v1_preserves_profiles_without_trusting_hosts() {
         db.db
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        2
+        3
     );
 }
 
@@ -62,7 +62,7 @@ fn invalid_legacy_data_rolls_back_table_and_version() {
     );
     let missing: bool = db
         .query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='host_keys')",
+            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('host_keys','profile_logins'))",
             [],
             |r| r.get(0),
         )

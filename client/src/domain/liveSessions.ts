@@ -32,7 +32,7 @@ export function useLiveSessions(
     tabs.value = tabs.value.map((t) => (t.id === id ? { ...t, stopped: true, exitCode } : t))
   }
 
-  function append(host: Host, address: Address, select: boolean) {
+  function append(host: Host, address: Address, select: boolean, onLogin?: (time: number) => void) {
     const { sessionId, terminalId: id } = address
     const ordinal = (ordinals.get(host.id) ?? 0) + 1
     ordinals.set(host.id, ordinal)
@@ -40,7 +40,7 @@ export function useLiveSessions(
     const tab = { id, sessionId, host: { ...host }, label, ordinal }
     channels.set(
       id,
-      createPty({ ...address }, write, (code) => stopped(id, code), notify),
+      createPty({ ...address }, write, (code) => stopped(id, code), notify, onLogin),
     )
     tabs.value = [...tabs.value, tab]
     if (select) activeId.value = id
@@ -49,7 +49,7 @@ export function useLiveSessions(
   function discard(address: Address) {
     void closePty(address).catch(() => notify('无法确认新终端已关闭'))
   }
-  function enter(host: Host, address: Address) {
+  function enter(host: Host, address: Address, onLogin?: (time: number) => void) {
     if (
       !isAddress(address) ||
       tabs.value.some((t) => t.id === address.terminalId || t.sessionId === address.sessionId)
@@ -59,7 +59,7 @@ export function useLiveSessions(
       discard(address)
       throw new Error('主机会话不可用或已存在')
     }
-    append(host, address, true)
+    append(host, address, true, onLogin)
   }
 
   function activate(id: string) {
