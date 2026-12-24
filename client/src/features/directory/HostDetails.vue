@@ -93,7 +93,8 @@ const details = computed(() => {
         type="button"
         class="side-btn"
         id="dirEdit"
-        :disabled="!host"
+        :disabled="!host || (!fixture && connected)"
+        :title="!fixture && connected ? '断开连接后可编辑配置' : undefined"
         @click="host && emit('edit', host)"
       >
         <svg

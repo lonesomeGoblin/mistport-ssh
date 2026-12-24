@@ -1,13 +1,19 @@
 <script setup lang="ts">
-defineProps<{ home: boolean; connections: number; count: number; theme: string }>()
+defineProps<{
+  home: boolean
+  stopped?: boolean
+  connections: number
+  count: number
+  theme: string
+}>()
 const fixture = import.meta.env.MODE === 'fixture'
 </script>
 <template>
   <footer class="statusbar">
     <div class="status-group">
-      <span class="dot"></span
+      <span class="dot" :class="{ amber: !home && stopped }"></span
       ><span class="status-text" id="statusConnectionText">{{
-        home ? (connections ? connections + ' 个连接' : '未连接') : '已连接'
+        home ? (connections ? connections + ' 个连接' : '未连接') : stopped ? '已退出' : '已连接'
       }}</span>
       <span class="sep"></span
       ><span class="status-text" id="statusSessionCount">{{ count }} 个终端</span>
@@ -27,7 +33,7 @@ const fixture = import.meta.env.MODE === 'fixture'
         <path d="m9 12 2 2 4-4" />
       </svg>
       <span class="status-text">{{
-        fixture ? '模拟环境 · 不连接真实主机' : '开发版 · 仅核验 SSH 指纹'
+        fixture ? '模拟环境 · 不连接真实主机' : '开发版 · SSH 直连'
       }}</span>
       <span class="sep"></span
       ><svg

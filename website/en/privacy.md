@@ -5,10 +5,10 @@
 | Content | Handling |
 | --- | --- |
 | Hosts, favorites, file drafts and model settings | The sample session uses memory. Reloading restores initial examples |
-| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites and jump routes locally in plain text. Development uses a separate directory. Credential entry is unavailable |
+| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites and jump routes locally in plain text. Development uses a separate directory. The database contains no passwords |
 | Theme and cropped background | Stored in the current tab’s session storage. Remove the background to clear the picture |
 | Download folder | Displays a name after explicit selection. No remote transfer or file write occurs |
-| Terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |
+| Sample terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |
 | Documentation search | The browser loads a site index on demand and searches it locally |
 
 Keep passwords, API keys, private keys, production logs, personal data and internal addresses out of the preview. Never use a sensitive photo as a background. Remove it before closing the browser and clear site data on shared devices.
@@ -17,11 +17,17 @@ Keep passwords, API keys, private keys, production logs, personal data and inter
 
 Double-clicking a host, pressing Enter, choosing **核对主机指纹** or using **保存并核验指纹** initiates a real SSH handshake with a saved direct host. Use only authorized test servers. The app disconnects without sending a username or credentials. On first use, verify the entire fingerprint through an independent trusted channel. Confirmation stores the Ed25519 algorithm and SHA256 fingerprint in local SQLite by address and port. Cancelling leaves the key untrusted. A change shows both fingerprints and blocks replacement.
 
-## Requirements for live services
+## Signing in with the Windows development build
 
-SSH login is not available. First use will require verifying the destination, port, algorithm and host fingerprint. A jump host and destination need separate checks. A changed fingerprint must block the connection pending verification over a trusted channel. Deleting the old record does not verify the change. Passwords and key passphrases must use the system credential store.
+Login is a separate action. A fresh connection checks the pinned key again before authentication. Use isolated test accounts only. Password mode looks for a matching Windows generic credential. **打开凭据窗口** bypasses a saved password. Check the username and destination, then enter a temporary test password only in the system prompt. Saving requires explicit consent, successful authentication and a working terminal. Records start with `MistportSSH:password:v1:` and are scoped to build mode, profile, destination and fingerprint. Other programs running as the same Windows user may read them.
 
-Live AI services are also unavailable. Before release, the client must show the destination and redacted content before sending. Changing models must send nothing. Insertion must omit the trailing newline. Each execution must require confirmation of the target, complete command and risk. Model output can contain mistakes or malicious instructions.
+OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled. Key files, user certificates and jump login are unavailable. Integration tests used a loopback server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+
+Live terminal input goes to the selected host. Returning to the directory keeps the connection open. After disconnecting, output remains visible in the window. The app does not log terminal contents locally. Close the window after testing and handle saved credentials according to your test environment’s rules.
+
+## AI services
+
+Live AI services are unavailable. Before release, the client must show the destination and redacted content before sending. Changing models must send nothing. Insertion must omit the trailing newline. Each execution must require confirmation of the target, complete command and risk. Model output can contain mistakes or malicious instructions.
 
 ## Report a problem
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
+import LoginDialog from '../features/trust/LoginDialog.vue'
+import { useLiveSessions, type Address } from '../domain/liveSessions'
 import type { Host } from '../domain/types'
 import VerifyHost from '../features/trust/VerifyHost.vue'
 import type { Gateway } from '../gateways/desktop'
@@ -14,13 +16,20 @@ import StatusBar from './StatusBar.vue'
 import OverlayHost from './OverlayHost.vue'
 const { gateway } = defineProps<{ gateway: Gateway }>()
 const { fixture } = gateway
-const registry = useTerminalRegistry(gateway)
-const { tabs, active, liveIds } = registry
 const directory = useTemplateRef('directory')
 const desk = useTemplateRef('desk')
+const sample = fixture ? useTerminalRegistry(gateway) : undefined
+const live = useLiveSessions(async (id, bytes) => {
+  await nextTick()
+  if (!desk.value) throw new Error('终端视图已关闭')
+  await desk.value.write(id, bytes)
+}, toast)
+const registry = sample ?? live
+const { tabs, active, liveIds } = registry
 const title = useTemplateRef('title')
 const overlay = useTemplateRef('overlay')
-const { hosts, state, retry, save, markUsed } = useProfiles(gateway, toast)
+const { hosts: profiles, state, retry, save, markUsed } = useProfiles(gateway, toast)
+const hosts = computed(() => (fixture ? profiles.value : profiles.value.map(live.visibleHost)))
 const query = shallowRef('')
 const home = shallowRef(true)
 const modal = shallowRef(false)
@@ -31,7 +40,24 @@ const aiHidden = shallowRef(innerWidth < 950)
 const theme = shallowRef('冷夜极光')
 const folder = shallowRef<string>()
 const verifying = shallowRef<Host>()
-const unlocked = computed(() => !modal.value && !settings.value && !verifying.value)
+const login = shallowRef<Host>()
+const unlocked = computed(() => !modal.value && !settings.value && !verifying.value && !login.value)
+function verified() {
+  login.value = verifying.value
+  verifying.value = undefined
+}
+function connected(address: Address) {
+  const host = login.value
+  login.value = undefined
+  if (!host) return
+  try {
+    live.enter(host, address)
+    markUsed(host.id)
+    home.value = false
+  } catch {
+    toast('无法接管终端，请重新连接')
+  }
+}
 function finishVerification(message?: string) {
   verifying.value = undefined
   if (message) toast(message)
@@ -44,7 +70,7 @@ function toast(message: string) {
   overlay.value?.notify(message)
 }
 function goHome() {
-  registry.cancel()
+  sample?.cancel()
   queue.value = false
   settings.value = false
   home.value = true
@@ -53,12 +79,13 @@ function disconnect(id: string) {
   const selected = active.value?.host.id === id
   registry.disconnect(id)
   queue.value = false
-  if (!active.value) goHome()
+  if (!liveIds.value.length) goHome()
   else if (selected) desk.value?.resetView()
 }
 function close(id: string) {
   const error = registry.close(id)
   if (error) toast(error)
+  if (!active.value) goHome()
 }
 function openSettings() {
   queue.value = false
@@ -67,14 +94,18 @@ function openSettings() {
 async function enter(id: string) {
   const host = hosts.value.find((h) => h.id === id)
   if (!host || verifying.value) return
-  if (gateway.verify) {
+  if (!sample) {
+    if (live.resume(host.id)) {
+      home.value = false
+      return
+    }
     if (state.value !== 'ready') return toast('请等待主机库加载完成')
     if (host.jump) return toast('暂未接入跳板登录，未直连目标主机')
     verifying.value = host
     return
   }
   try {
-    if (!(await registry.enter(host))) return
+    if (!(await sample.enter(host))) return
     markUsed(id)
     home.value = false
   } catch {
@@ -110,7 +141,7 @@ async function search(event: KeyboardEvent) {
 window.addEventListener('keydown', search)
 onUnmounted(() => {
   window.removeEventListener('keydown', search)
-  registry.cancel()
+  sample?.cancel()
 })
 </script>
 <template>
@@ -123,6 +154,9 @@ onUnmounted(() => {
       ref="title"
       v-model:query="query"
       :home
+      :has-tabs="tabs.length > 0"
+      :stopped="active?.stopped"
+      @resume="home = false"
       :pending
       :ai-hidden="aiHidden"
       :queued="queue"
@@ -145,6 +179,9 @@ onUnmounted(() => {
       :download-directory="folder"
       @close="close"
       @activate="registry.activate"
+      @ready="live.ready"
+      @input="live.input"
+      @resize="live.resize"
       @add="registry.add"
       @toast="toast"
       @queue="queue = $event"
@@ -175,7 +212,13 @@ onUnmounted(() => {
       @modal="modal = $event"
       @toast="toast"
     />
-    <StatusBar :home :count="tabs.length" :connections="liveIds.length" :theme />
+    <StatusBar
+      :home
+      :stopped="active?.stopped"
+      :count="tabs.length"
+      :connections="liveIds.length"
+      :theme
+    />
   </div>
   <Appearance
     :open="settings"
@@ -190,6 +233,14 @@ onUnmounted(() => {
     :host="verifying"
     :verify="gateway.verify"
     @finish="finishVerification"
+    @verified="verified"
+  />
+  <LoginDialog
+    v-if="login"
+    :host="login"
+    @close="login = undefined"
+    @connected="connected"
+    @toast="toast"
   />
   <OverlayHost ref="overlay" />
 </template>

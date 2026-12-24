@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
-defineProps<{ home: boolean; pending: number; aiHidden: boolean; queued: boolean }>()
+defineProps<{
+  home: boolean
+  hasTabs: boolean
+  stopped?: boolean
+  pending: number
+  aiHidden: boolean
+  queued: boolean
+}>()
 const emit = defineEmits<{
+  resume: []
   home: []
   create: []
   theme: []
@@ -26,7 +34,17 @@ defineExpose({ focusSearch })
       <button class="ghost-btn" id="backHome" :disabled="home" @click="emit('home')">
         {{ home ? '连接中心' : '← 连接中心' }}
       </button>
-      <span class="local-pill">{{ home ? '本地工作区' : fixture ? '模拟工作台' : '工作台' }}</span>
+      <button
+        type="button"
+        v-if="!fixture && home && hasTabs"
+        class="ghost-btn"
+        @click="emit('resume')"
+      >
+        返回工作台
+      </button>
+      <span v-else class="local-pill">{{
+        home ? '本地工作区' : fixture ? '模拟工作台' : '工作台'
+      }}</span>
     </div>
     <div class="command-bar" role="search" @click="input?.focus()">
       <svg
@@ -55,6 +73,7 @@ defineExpose({ focusSearch })
     </div>
     <div class="titlebar-right">
       <button
+        v-if="fixture"
         class="ghost-btn queue-toggle"
         id="openQueue"
         type="button"
@@ -109,6 +128,7 @@ defineExpose({ focusSearch })
       </button>
       <button id="createHost" class="ghost-btn" @click="emit('create')">＋ 新建连接</button>
       <button
+        v-if="fixture"
         class="ghost-btn ai-toggle-btn"
         :class="{ active: !aiHidden }"
         id="toggleAiPanel"
@@ -136,7 +156,7 @@ defineExpose({ focusSearch })
           <path d="M20 3v4M22 5h-4M4 17v2M5 18H3" /></svg
         ><span class="ghost-btn-label">AI 助手</span>
       </button>
-      <button class="ghost-btn" id="endHost" @click="emit('disconnect')">
+      <button class="ghost-btn" id="endHost" :disabled="stopped" @click="emit('disconnect')">
         <svg
           class="ctx-icon-svg"
           width="15"

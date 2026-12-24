@@ -76,7 +76,11 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
           <div class="conn-form-head-copy">
             <div class="conn-title" id="connFormTitle">{{ host.id ? '编辑连接' : '新建 SSH' }}</div>
             <div class="conn-sub">
-              {{ fixture ? '凭据仅保存在本机，不会上传云端' : '当前版本尚未接入系统凭据库' }}
+              {{
+                fixture
+                  ? '凭据仅保存在本机，不会上传云端'
+                  : '登录前核对指纹，密码仅通过系统窗口输入'
+              }}
             </div>
           </div>
           <button
@@ -195,7 +199,7 @@ onMounted(() => nameField.value?.focus({ preventScroll: true }))
                     id="connPassword"
                     type="password"
                     readonly
-                    :placeholder="fixture ? '仅保存在本机系统钥匙串' : '凭据不可用'"
+                    :placeholder="fixture ? '仅保存在本机系统钥匙串' : '核验指纹后在系统窗口中输入'"
                     autocomplete="off"
                   />
                 </label>

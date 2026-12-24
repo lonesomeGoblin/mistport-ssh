@@ -23,7 +23,7 @@ pub(crate) struct HostKey {
 }
 
 impl HostKey {
-    fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), String> {
         let value = self.fingerprint.strip_prefix("SHA256:").ok_or(INVALID)?;
         // OpenSSH renders a SHA-256 fingerprint as unpadded Base64. Only
         // four bits of the final character carry data.
@@ -40,7 +40,7 @@ impl HostKey {
     }
 }
 
-fn canonical_host(host: &str) -> String {
+pub(crate) fn canonical_host(host: &str) -> String {
     // A trailing root dot disables DNS search suffixes and must survive.
     match host.parse::<IpAddr>() {
         Ok(ip) => ip.to_string(),

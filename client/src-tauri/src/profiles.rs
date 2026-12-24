@@ -6,7 +6,7 @@ use std::{fs, path::Path, time::Duration};
 
 mod input;
 mod trust;
-pub(crate) use trust::HostKey;
+pub(crate) use trust::{HostKey, canonical_host};
 #[cfg(test)]
 mod tests;
 

@@ -1,77 +1,152 @@
-//! Host identity probes never request a login or open a channel.
-use std::{borrow::Cow, net::Shutdown, sync::Arc, time::Duration};
-
+//! Identity probes close before authentication. A login uses a fresh
+//! exchange pinned to the same trusted identity, including on reconnect.
+use crate::profiles::HostKey;
 use russh::{
     client,
     keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
 };
+use std::{borrow::Cow, net::Shutdown, sync::Arc, time::Duration};
 use tokio::{net::TcpStream, sync::oneshot, time::timeout};
-
-use crate::profiles::HostKey;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Failure {
     Network,
     Timeout,
     Handshake,
+    Changed,
 }
 
-struct Observer(Option<oneshot::Sender<HostKey>>);
-
-impl client::Handler for Observer {
+enum Verifier {
+    Observe(Option<oneshot::Sender<HostKey>>),
+    Pinned(HostKey),
+}
+impl client::Handler for Verifier {
     type Error = russh::Error;
-
     async fn check_server_key(
         &mut self,
         presented: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        // russh has verified the exchange signature. Merely observing a key
-        // does not authorize this transport, including on first use.
-        if let PublicKeyOrCertificate::PublicKey { key, .. } = presented
-            && key.algorithm() == Algorithm::Ed25519
-            && let Some(sender) = self.0.take()
-        {
-            let _ = sender.send(HostKey {
-                algorithm: key.algorithm().to_string(),
-                fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
-            });
+        let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
+            return Ok(false);
+        };
+        if key.algorithm() != Algorithm::Ed25519 {
+            return Ok(false);
         }
-        Ok(false)
+        let identity = HostKey {
+            algorithm: key.algorithm().to_string(),
+            fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+        };
+        match self {
+            Self::Pinned(expected) => Ok(*expected == identity),
+            Self::Observe(sender) => {
+                if let Some(sender) = sender.take() {
+                    let _ = sender.send(identity);
+                }
+                Ok(false)
+            }
+        }
     }
 }
 
-// russh moves the stream to its session task. Dropping the caller future
-// alone would leave a stalled peer connected after timeout or cancellation.
 struct SocketGuard(std::net::TcpStream);
-
 impl Drop for SocketGuard {
     fn drop(&mut self) {
         let _ = self.0.shutdown(Shutdown::Both);
     }
 }
 
-async fn observe(host: &str, port: u16) -> Result<HostKey, Failure> {
-    let socket = TcpStream::connect((host, port))
+async fn socket(host: &str, port: u16) -> Result<(TcpStream, SocketGuard), Failure> {
+    let stream = TcpStream::connect((host, port))
         .await
         .map_err(|_| Failure::Network)?
         .into_std()
         .map_err(|_| Failure::Network)?;
-    let _guard = SocketGuard(socket.try_clone().map_err(|_| Failure::Network)?);
-    let socket = TcpStream::from_std(socket).map_err(|_| Failure::Network)?;
+    // A russh session runs in a separate task, so close even on cancellation.
+    let guard = SocketGuard(stream.try_clone().map_err(|_| Failure::Network)?);
+    Ok((
+        TcpStream::from_std(stream).map_err(|_| Failure::Network)?,
+        guard,
+    ))
+}
+
+fn config() -> Arc<client::Config> {
     let mut config = client::Config::default();
     config.preferred.key = Cow::Borrowed(&[Algorithm::Ed25519]);
     config.preferred.host_key_certificates = Cow::Borrowed(&[]);
-    let (tx, mut rx) = oneshot::channel();
-    match client::connect_stream(Arc::new(config), socket, Observer(Some(tx))).await {
-        Err(russh::Error::UnknownKey) => rx.try_recv().map_err(|_| Failure::Handshake),
-        _ => Err(Failure::Handshake),
-    }
+    config.keepalive_interval = Some(Duration::from_secs(25));
+    config.keepalive_max = 3;
+    config.channel_buffer_size = 32;
+    Arc::new(config)
 }
 
 pub(super) async fn probe(host: &str, port: u16, limit: Duration) -> Result<HostKey, Failure> {
-    timeout(limit, observe(host, port))
-        .await
-        .map_err(|_| Failure::Timeout)?
+    timeout(limit, async {
+        let (socket, _guard) = socket(host, port).await?;
+        let (tx, mut rx) = oneshot::channel();
+        match client::connect_stream(config(), socket, Verifier::Observe(Some(tx))).await {
+            Err(russh::Error::UnknownKey) => rx.try_recv().map_err(|_| Failure::Handshake),
+            _ => Err(Failure::Handshake),
+        }
+    })
+    .await
+    .map_err(|_| Failure::Timeout)?
+}
+
+pub(super) struct Link {
+    handle: client::Handle<Verifier>,
+    _guard: SocketGuard,
+}
+
+impl Link {
+    pub(super) async fn pinned(host: &str, port: u16, key: HostKey) -> Result<Self, Failure> {
+        let (stream, guard) = socket(host, port).await?;
+        let handle = client::connect_stream(config(), stream, Verifier::Pinned(key))
+            .await
+            .map_err(|error| match error {
+                russh::Error::UnknownKey => Failure::Changed,
+                _ => Failure::Handshake,
+            })?;
+        Ok(Self {
+            handle,
+            _guard: guard,
+        })
+    }
+
+    pub(super) async fn password(&mut self, user: &str, value: &str) -> bool {
+        self.handle
+            .authenticate_password(user, value)
+            .await
+            .is_ok_and(|result| result.success())
+    }
+
+    #[cfg(windows)]
+    pub(super) async fn agent(&mut self, user: &str) -> Result<bool, ()> {
+        use russh::keys::agent::{AgentIdentity, client::AgentClient};
+        let mut agent = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+            .await
+            .map_err(|_| ())?;
+        let binding = self.handle.agent_session_binding().ok_or(())?;
+        agent.bind_session(binding, false).await.map_err(|_| ())?;
+        let keys = agent.request_identities().await.map_err(|_| ())?;
+        // Never cycle through personal identities. An ambiguous choice requires
+        // an explicit key picker before it can be supported.
+        let [AgentIdentity::PublicKey { key, .. }] = keys.as_slice() else {
+            return Err(());
+        };
+        if key.algorithm() != Algorithm::Ed25519 {
+            return Err(());
+        }
+        let result = self
+            .handle
+            .authenticate_publickey_with(user, key.clone(), None, &mut agent)
+            .await
+            .map_err(|_| ())?;
+        Ok(result.success())
+    }
+
+    pub(super) async fn session(&self) -> Result<russh::Channel<client::Msg>, russh::Error> {
+        self.handle.channel_open_session().await
+    }
 }
 
 #[cfg(test)]

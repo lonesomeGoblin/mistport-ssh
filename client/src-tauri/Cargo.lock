@@ -1974,10 +1974,13 @@ dependencies = [
  "rusqlite",
  "russh",
  "serde",
+ "sha2",
  "tauri",
  "tauri-build",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

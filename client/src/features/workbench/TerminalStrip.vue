@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef, watch, nextTick } from 'vue'
+import { computed, useTemplateRef, watch, nextTick } from 'vue'
 import type { Terminal } from '../../domain/types'
 const { tabs, activeId, searching, menuOpen, visible } = defineProps<{
   tabs: Terminal[]
@@ -15,6 +15,7 @@ const emit = defineEmits<{
   search: []
   menu: [event: MouseEvent]
 }>()
+const singleLive = computed(() => tabs.filter((tab) => !tab.stopped).length === 1)
 const strip = useTemplateRef<HTMLElement>('strip')
 watch(
   () => [activeId, visible],
@@ -44,14 +45,14 @@ watch(
         @click="emit('activate', tab.id)"
         @keydown.delete.prevent="emit('close', tab.id)"
       >
-        <span class="tab-dot"></span>
+        <span class="tab-dot" :class="{ offline: tab.stopped }"></span>
         <span class="tab-label">{{ tab.label }}</span>
         <span
           class="tab-close"
           role="button"
           :aria-label="'关闭终端 ' + tab.label"
-          :class="{ protected: tabs.length === 1 }"
-          :data-tooltip="tabs.length === 1 ? '至少保留一个终端' : '关闭终端'"
+          :class="{ protected: singleLive && !tab.stopped }"
+          :data-tooltip="singleLive && !tab.stopped ? '至少保留一个终端' : '关闭终端'"
           @click.stop="emit('close', tab.id)"
           ><svg
             class="ic"

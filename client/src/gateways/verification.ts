@@ -51,6 +51,7 @@ export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
   if (!isTauri() || !host.id || host.version < 1) throw new Error('需要桌面主机库')
   const requestId = crypto.randomUUID()
   const request = { requestId, hostId: host.id, profileVersion: host.version }
+  let verified = false
   let answered = false
   let closed = false
   let challenge: Challenge | undefined
@@ -109,6 +110,7 @@ export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
       await invoke('ssh_verify', { request, events })
       if (closed) return failure
       if (!registered || (challenge && !answered)) return '主机核验结果无效'
+      verified = true
       return '主机指纹已核验，尚未登录'
     } catch (error) {
       if (closed) return failure
@@ -127,5 +129,12 @@ export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
       closed = true
     }
   }
-  return { accept, cancel, done: run() }
+  return {
+    accept,
+    cancel,
+    done: run(),
+    get verified() {
+      return verified
+    },
+  }
 }

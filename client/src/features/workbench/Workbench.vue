@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { Terminal } from '../../domain/types'
 import MpTabs from '../../ui/MpTabs.vue'
 import FileTree from '../files/FileTree.vue'
@@ -16,6 +24,7 @@ import SplitHandle from './SplitHandle.vue'
 import ContextMenu from './ContextMenu.vue'
 import TerminalStrip from './TerminalStrip.vue'
 import TerminalSurface from './TerminalSurface.vue'
+const LiveTerminal = defineAsyncComponent(() => import('./LiveTerminal.vue'))
 import { fixtureTerminal } from './fixtureTerminal'
 
 const { tabs, active, visible, aiHidden, queueOpen, fixture, downloadDirectory } = defineProps<{
@@ -34,6 +43,9 @@ const emit = defineEmits<{
   toast: [message: string]
   queue: [open: boolean]
   pending: [count: number]
+  ready: [id: string]
+  input: [id: string, bytes: Uint8Array]
+  resize: [id: string, cols: number, rows: number]
 }>()
 const views = [
   { value: 'terminal', label: '终端' },
@@ -46,6 +58,19 @@ const tree = useTemplateRef<HTMLElement>('tree')
 const notify = (message: string) => emit('toast', message)
 const { dimensions, change } = useColumns(workspace, () => aiHidden, notify)
 const demo = import.meta.env.MODE === 'fixture' && fixture
+const stripTabs = computed(() =>
+  tabs.map((tab) => (tab.stopped ? { ...tab, label: '已退出 · ' + tab.label } : tab)),
+)
+const panes = useTemplateRef<InstanceType<typeof LiveTerminal>[]>('panes')
+function terminal(id: string) {
+  // Vue does not guarantee that v-for refs follow the current tab order.
+  const pane = panes.value?.find((item) => item.$props.terminalId === id)
+  if (!pane || !tabs.some((tab) => tab.id === id)) throw new Error('终端已关闭')
+  return pane
+}
+async function write(id: string, bytes: Uint8Array) {
+  await terminal(id).write(bytes)
+}
 const system = demo ? { name: 'Ubuntu 24.04', latency: '18 ms' } : null
 const { tasks, pending, enqueue, toggle, remove, clear, pauseHost } = useTransfers(
   demo ? fixtureQueue() : [],
@@ -102,13 +127,15 @@ async function tool(action: string) {
   if (action === 'search') search()
   else if (action === 'copy') {
     try {
-      await navigator.clipboard.writeText(runs.value.map(([, text]) => text).join(''))
+      if (demo) await navigator.clipboard.writeText(runs.value.map(([, text]) => text).join(''))
+      else await terminal(active.id).copy()
       notify('已复制终端内容')
     } catch {
       notify('复制失败')
     }
   } else if (action === 'remove') {
-    cleared.value = new Set([...cleared.value, active.id])
+    if (demo) cleared.value = new Set([...cleared.value, active.id])
+    else terminal(active.id).clear()
     searching.value = false
   }
 }
@@ -122,7 +149,7 @@ function resetView() {
   dismiss()
   view.value = 'terminal'
 }
-defineExpose({ resetView })
+defineExpose({ resetView, write })
 watch(
   () => visible,
   () => {
@@ -152,7 +179,7 @@ function shortcut(event: KeyboardEvent) {
     event.defaultPrevented ||
     event.isComposing ||
     operation.value ||
-    queueOpen ||
+    (demo && queueOpen) ||
     document.querySelector(
       '.modal.open,#themeDrawer.open,[role="dialog"]:not([aria-hidden=true]),dialog[open]',
     )
@@ -161,7 +188,7 @@ function shortcut(event: KeyboardEvent) {
   if (event.key === 'Escape' && !fileMenu.value && !sessionMenu.value && searching.value) {
     event.preventDefault()
     searching.value = false
-    document.getElementById('termSearchBtn')?.focus({ preventScroll: true })
+    if (demo) document.getElementById('termSearchBtn')?.focus({ preventScroll: true })
     return
   }
   if (!event.ctrlKey && !event.metaKey) return
@@ -170,7 +197,11 @@ function shortcut(event: KeyboardEvent) {
     event.preventDefault()
     save()
   }
-  if (key === 'f' && !(event.target instanceof HTMLTextAreaElement)) {
+  if (
+    key === 'f' &&
+    (!(event.target instanceof HTMLTextAreaElement) ||
+      event.target.classList.contains('xterm-helper-textarea'))
+  ) {
     event.preventDefault()
     search()
   }
@@ -183,7 +214,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     class="workspace"
     id="deskWorkspace"
     ref="workspace"
-    :class="{ 'ai-collapsed': aiHidden }"
+    :class="{ 'ai-collapsed': demo && aiHidden, 'live-workspace': !demo }"
     :inert="!visible"
     :style="{
       '--tree-width': dimensions.treeWidth + 'px',
@@ -191,6 +222,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     }"
   >
     <SplitHandle
+      v-if="demo"
       side="tree"
       :min="188"
       :max="dimensions.treeMax"
@@ -198,7 +230,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       @resize="change('tree', $event)"
       @reset="change('tree', 0)"
     />
-    <aside class="sidebar glass-panel">
+    <aside v-if="demo" class="sidebar glass-panel">
       <aside class="tree-panel" aria-label="远程文件树">
         <div class="tree-head">
           <span class="tree-head-title">远程文件</span
@@ -220,7 +252,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     </aside>
     <main class="main glass-panel">
       <TerminalStrip
-        :tabs
+        :tabs="stripTabs"
         :active-id="active.id"
         :visible
         :searching
@@ -233,7 +265,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       />
       <div class="hostbar">
         <div class="hostbar-left">
-          <span class="live-dot"></span
+          <span v-if="!active.stopped" class="live-dot"></span
           ><span class="hostbar-host">{{ active.host.user }}@{{ active.host.host }}</span>
           <span class="meta-chip accent">{{ active.host.group }}</span><span
             v-if="system"
@@ -241,7 +273,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
             >{{ system.name }}</span
           >
         </div>
-        <div class="hostbar-right">
+        <div v-if="demo" class="hostbar-right">
           <MpTabs
             v-model="view"
             :options="views"
@@ -275,15 +307,37 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
           </MpTabs>
           <span class="hostbar-latency" v-if="system">{{ system.latency }}</span>
         </div>
+        <span v-else-if="active.stopped" class="exit-state" role="status">
+          已退出<span v-if="active.exitCode !== undefined"> · 退出码 {{ active.exitCode }}</span>
+        </span>
       </div>
       <div class="views">
         <TerminalSurface
+          v-if="demo"
           :key="active.id"
           :runs
           :searching
           :class="{ active: view === 'terminal' }"
           @dismiss="searching = false"
         />
+        <template v-else>
+          <LiveTerminal
+            v-for="tab in tabs"
+            :key="tab.id"
+            ref="panes"
+            :terminal-id="tab.id"
+            :visible="visible && tab.id === active.id"
+            :searching="searching && tab.id === active.id"
+            :stopped="!!tab.stopped"
+            @ready="!tab.stopped && emit('ready', tab.id)"
+            @input="
+              !tab.stopped && visible && tab.id === active.id && emit('input', tab.id, $event)
+            "
+            @resize="(cols, rows) => !tab.stopped && emit('resize', tab.id, cols, rows)"
+            @dismiss="tab.id === active.id && (searching = false)"
+            @toast="notify"
+          />
+        </template>
         <FilePanel
           v-if="demo"
           :key="active.host.id"
@@ -308,6 +362,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       </div>
     </main>
     <SplitHandle
+      v-if="demo"
       side="ai"
       :min="240"
       :max="dimensions.aiMax"
@@ -315,8 +370,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       @resize="change('ai', $event)"
       @reset="change('ai', 0)"
     />
-    <slot />
+    <slot v-if="demo" />
     <DownloadQueue
+      v-if="demo"
       :open="queueOpen && visible"
       :tasks
       :pending
@@ -352,3 +408,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     <input v-if="demo" type="file" hidden ref="input" @change="chooseFile" />
   </div>
 </template>
+
+<style scoped>
+#deskWorkspace.live-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 10px;
+}
+.exit-state {
+  flex: none;
+  color: var(--amber);
+  white-space: nowrap;
+}
+</style>

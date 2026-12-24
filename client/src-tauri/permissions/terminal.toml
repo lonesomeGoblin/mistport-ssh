@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-interactive-ssh"
+description = "Authenticate trusted desktop connections and operate only their own terminal channels."
+commands.allow = ["ssh_login", "pty_open", "pty_stream", "pty_write", "pty_resize", "pty_ack", "pty_close"]

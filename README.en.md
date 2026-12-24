@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Quick start](website/en/start.md) · [Workbench](website/en/manual.md) · [Privacy](website/en/privacy.md)
 
-Mistport SSH is a Windows-first desktop client in development. Explore the host directory, terminal tabs, file drafts, transfer queue, monitoring layout and model picker with offline sample data. The desktop app can verify Ed25519 host keys for direct connections. SSH login, SFTP, model requests and installers are unavailable. Keep real credentials out of this preview.
+Mistport SSH is a Windows-first desktop client in development. Explore the host directory, terminal tabs, file drafts, transfer queue, monitoring layout and model picker with offline sample data. The desktop development build checks Ed25519 host keys and opens multiple SSH terminals after separate login confirmation. Use only authorized, isolated test hosts. Native Windows credentials and Agent integration still need end-to-end verification. SFTP, model requests and installers are unavailable.
 
 ## Try the sample workspace
 

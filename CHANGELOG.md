@@ -6,4 +6,5 @@
 - 桌面主机库可保存连接配置、收藏和单跳关系，阻止过期写入。The desktop inventory persists profiles, favorites and single-hop routes and rejects stale edits.
 - 新增中英文开发手册与本地全文搜索。Added bilingual preview guides and local search.
 - 普通桌面版可核对直连主机的 Ed25519 指纹，密钥变化时阻断。Desktop users can verify Ed25519 host identities. Changed keys are blocked.
-- 尚无可用安装包、远程登录或自动更新。Installers, remote sessions and automatic updates are unavailable.
+- Windows 开发版增加直连登录和多终端。原生凭据与 Agent 待实机验证。The Windows development build adds direct SSH login and multiple terminals. Native credentials and Agent verification are pending.
+- 尚无可用安装包或自动更新。Installers and automatic updates are unavailable.

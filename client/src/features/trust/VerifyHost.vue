@@ -5,7 +5,7 @@ import type { Challenge, verifyHost } from '../../gateways/verification'
 import TrustDialog from './TrustDialog.vue'
 
 const props = defineProps<{ host: Host; verify: typeof verifyHost }>()
-const emit = defineEmits<{ finish: [message?: string] }>()
+const emit = defineEmits<{ verified: []; finish: [message?: string] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('progress')
 const challenge = shallowRef<Challenge>()
 const saving = shallowRef(false)
@@ -30,7 +30,9 @@ onMounted(async () => {
       challenge.value = result
     })
     const message = await current.done
-    if (active) emit('finish', message)
+    if (!active) return
+    if (current.verified) emit('verified')
+    else emit('finish', message)
   } catch {
     if (active) emit('finish', '无法启动主机核验')
   }

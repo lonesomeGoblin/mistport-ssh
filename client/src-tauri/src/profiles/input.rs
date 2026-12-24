@@ -42,7 +42,7 @@ pub(super) fn valid_address(value: &str) -> bool {
 }
 
 impl Profile {
-    pub(super) fn validate(&mut self) -> Result<u16, String> {
+    pub(crate) fn validate(&mut self) -> Result<u16, String> {
         let new = self.id.is_empty();
         if (new && self.version != 0)
             || (!new && (!valid_id(&self.id) || !(1..=MAX_SAFE_INTEGER).contains(&self.version)))

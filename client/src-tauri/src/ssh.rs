@@ -1,5 +1,7 @@
 //! The main window owns at most one live host identity check. Only the
 //! backend supplies endpoints, fingerprints and one-use challenge IDs.
+pub(crate) mod login;
+pub(crate) mod pty;
 mod transport;
 
 use crate::{
@@ -31,6 +33,12 @@ pub(crate) struct AppError {
 
 fn failure(id: &str, code: &'static str) -> AppError {
     let (retryable, safe_message) = match code {
+        "changed" => (false, "登录前主机指纹已变更，已阻止认证，请重新核验"),
+        "credential" => (true, "系统凭据不可用，请核对用户名或重新输入"),
+        "save" => (true, "凭据未能保存，终端已关闭"),
+        "agent" => (true, "请检查系统 SSH Agent，并仅加载一个 Ed25519 身份"),
+        "auth" => (true, "认证未通过，请核对用户名和登录方式"),
+        "terminal" => (true, "终端通道不可用"),
         "timeout" => (true, "主机核验超时，请重试"),
         "network" => (true, "无法连接，请检查地址、端口和网络"),
         "handshake" => (true, "SSH 握手失败，请检查服务和主机密钥类型"),
@@ -129,6 +137,17 @@ impl Checks {
 }
 
 impl Check<'_> {
+    fn commit_login(&self) -> Result<(), AppError> {
+        let cancelled = || failure(self.id, "cancelled");
+        let mut slot = self.owner.0.lock().map_err(|_| cancelled())?;
+        let pending = slot
+            .as_mut()
+            .filter(|p| p.id == self.id && p.cancel.is_some())
+            .ok_or_else(cancelled)?;
+        pending.accepted = true;
+        Ok(())
+    }
+
     fn challenge(&self) -> Result<(String, oneshot::Receiver<()>), AppError> {
         let invalid = || failure(self.id, "invalid");
         let mut slot = self.owner.0.lock().map_err(|_| invalid())?;
@@ -212,6 +231,7 @@ async fn verify(
                     transport::Failure::Timeout => "timeout",
                     transport::Failure::Network => "network",
                     transport::Failure::Handshake => "handshake",
+                    transport::Failure::Changed => "changed",
                 },
             )
         })?;
@@ -344,6 +364,23 @@ mod tests {
         assert!(check.challenge().is_err());
         drop(check);
         assert!(checks.start("b").is_ok());
+    }
+    #[test]
+    fn login_cancellation_and_commit_are_mutually_exclusive() {
+        let checks = Checks::default();
+        let (first, mut cancelled) = checks.start("a").unwrap();
+        checks.cancel(Some("a"));
+        cancelled.try_recv().unwrap();
+        assert!(first.commit_login().is_err());
+        drop(first);
+        let (second, mut late) = checks.start("b").unwrap();
+        second.commit_login().unwrap();
+        checks.cancel(Some("b"));
+        assert!(matches!(
+            late.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        assert!(checks.start("c").is_err());
     }
     #[test]
     fn invalid_identifiers_never_appear_in_errors() {
