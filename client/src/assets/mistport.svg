@@ -1,0 +1,8 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><linearGradient id='g1' x2='75%' y2='100%'><stop stop-color='#242940'/><stop offset='1' stop-color='#090D1E'/></linearGradient></defs>
+<path fill='url(#g1)' fill-rule='evenodd' d='M27 0H73Q100 0 100 27V73Q100 100 73 100H27Q0 100 0 73V27Q0 0 27 0Z'/>
+<defs><linearGradient id='g2' x2='75%' y2='100%'><stop stop-color='#79FFDF'/><stop offset='1' stop-color='#15C5BE'/></linearGradient></defs>
+<path fill='url(#g2)' fill-rule='evenodd' d='M19 26Q22 22 27 25L53 45Q59 50 53 55L27 75Q22 78 19 74L16 70Q13 66 18 62L34 50L18 38Q13 34 16 30Z'/>
+<defs><linearGradient id='g3' x2='75%' y2='100%'><stop stop-color='#FFFFFF'/><stop offset='1' stop-color='#D1E7FF'/></linearGradient></defs>
+<path fill='url(#g3)' fill-rule='evenodd' d='M45 71L53 65C63 58 71 73 86 62L86 74C70 85 62 70 51 79Z'/>
+</svg>

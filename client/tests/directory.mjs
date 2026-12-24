@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict'
+
+const web = 'prod-web-01'
+const db = 'prod-db-01'
+
+/** Exercise public controls in a fresh offline fixture page for each case. */
+export async function testDirectory(page, url) {
+  const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+  const details = page.getByRole('complementary', { name: '连接详情' })
+  const table = page.getByRole('main')
+  const hosts = table.getByRole('button', { name: /@/ })
+  const row = (name) => table.getByRole('button', { name: new RegExp('^' + name + ' ') })
+  const query = page.locator('#findHost')
+  const dialog = page.getByRole('dialog')
+  const tabs = page.getByRole('tablist', { name: '终端标签' }).getByRole('tab')
+  const focus = (locator) => locator.evaluate((element) => element === document.activeElement)
+  const group = (name) => page.getByRole('button', { name: new RegExp('^' + name + '\\s*\\d+$') })
+  const ready = async () => {
+    await page.goto(url)
+    await row(web).waitFor()
+    assert.equal(await hosts.count(), 9)
+  }
+  const start = async () => {
+    await tabs.first().waitFor()
+    assert.equal(await tabs.count(), 1)
+    assert.equal(await tabs.first().getAttribute('aria-label'), web)
+    await button('← 连接中心').click()
+    await row(web).waitFor()
+  }
+
+  await ready()
+  for (const [name, size] of [
+    ['全部连接', 9],
+    ['我的收藏', 3],
+    ['最近使用', 5],
+    ['生产环境', 4],
+    ['测试环境', 3],
+    ['个人项目', 2],
+  ]) {
+    assert.match(await group(name).innerText(), new RegExp(size + '$'))
+    await group(name).click()
+    assert.equal(await hosts.count(), size)
+  }
+  await group('全部连接').click()
+  for (const [value, count] of [
+    ['10.0.12.21', 1],
+    [' DEPLOY@10.0.12.8:22 ', 1],
+    [' NGINX ', 1],
+    ['not-found', 0],
+    ['', 9],
+  ]) {
+    await query.fill(value)
+    assert.equal(await hosts.count(), count)
+    if (value === '10.0.12.21') assert.equal(await row(db).count(), 1)
+    if (!count) await page.getByText('没有匹配的主机').waitFor()
+  }
+  await button('上次连接 ↓').click()
+  assert.match(await hosts.first().innerText(), /^bastion-01/)
+  await button('主机名称 ↑').click()
+  assert.match(await hosts.first().innerText(), /^prod-web-01/)
+  console.log('B01 OK')
+
+  await ready()
+  await button('加入收藏 prod-cache-01', table).click()
+  assert.equal(await details.count(), 0)
+  await page.getByText('暂无活动连接').waitFor()
+  await row(web).click()
+  await button('取消收藏 ' + web, table).click()
+  await button('加入收藏 ' + web, details).click()
+  await button('取消收藏 ' + web, table).waitFor()
+  await group('我的收藏').click()
+  await row(web).click()
+  await button('取消收藏 ' + web, details).click()
+  assert.equal(await row(web).count(), 0)
+  assert.equal(await details.count(), 0)
+  assert.equal(await hosts.count(), 3)
+  await ready()
+  await group('我的收藏').click()
+  await button('取消收藏 ' + web, table).dblclick()
+  assert.equal(await row(web).count(), 0)
+  assert.equal(await row(db).count(), 1, '双击移出收藏时，下一行不能被连带移除')
+  assert.equal(await hosts.count(), 2)
+  await page.getByText('暂无活动连接').waitFor()
+  console.log('B02 OK')
+
+  await ready()
+  await row(web).focus()
+  await page.keyboard.press('ArrowUp')
+  assert.ok(await focus(row(web)))
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await focus(row(db)))
+  assert.equal(await details.count(), 0)
+  await page.keyboard.press('Space')
+  await details.getByText(db, { exact: true }).first().waitFor()
+  await row(db).click()
+  await page.keyboard.press('ArrowUp')
+  await details.getByText(web, { exact: true }).first().waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await details.count(), 0)
+  await hosts.last().focus()
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await focus(hosts.last()))
+  await hosts.last().click()
+  await button('关闭连接详情').click()
+  await page.keyboard.press('Tab')
+  assert.ok(await focus(button('加入收藏 homelab', table)))
+  assert.equal(await details.count(), 0)
+  await row(db).click()
+  await group('测试环境').click()
+  assert.equal(await details.count(), 0)
+  await group('全部连接').click()
+  await row(web).click()
+  await query.fill('prod')
+  assert.equal(await details.count(), 0)
+  await page.keyboard.press('Control+k')
+  assert.ok(await focus(query))
+  assert.deepEqual(
+    await query.evaluate((input) => [input.selectionStart, input.selectionEnd]),
+    [0, 4],
+  )
+  await button('＋ 新建连接').click()
+  await page.keyboard.press('Control+k')
+  assert.ok(await focus(dialog.getByLabel('连接名称')))
+  await page.keyboard.press('Escape')
+  assert.equal(await dialog.count(), 0)
+  console.log('B03 OK')
+
+  await ready()
+  await button('＋ 新建连接').click()
+  const field = (name) => dialog.getByLabel(name, { exact: true })
+  const tab = (name) => dialog.getByRole('tab', { name, exact: true })
+  const save = button('保存', dialog)
+  const rejected = async (name) => {
+    await save.click()
+    assert.ok(await focus(field(name)), 'invalid field should receive focus: ' + name)
+  }
+  assert.equal(await field('端口').inputValue(), '22')
+  await rejected('连接名称')
+  await field('连接名称').fill(' PROD-WEB-01 ')
+  await rejected('主机地址')
+  await field('主机地址').fill('host.example')
+  await rejected('用户名')
+  await field('用户名').fill('tester')
+  await rejected('连接名称')
+  await field('连接名称').fill('temporary')
+  await button('取消', dialog).click()
+  assert.equal(await hosts.count(), 9)
+  await button('＋ 新建连接').click()
+  assert.equal(await field('连接名称').inputValue(), '')
+  await field('连接名称').fill('isolated')
+  await field('主机地址').fill('host.example')
+  await field('用户名').fill('tester')
+  for (const port of ['0', '65536', '1.5']) {
+    await field('端口').fill(port)
+    await rejected('端口')
+  }
+  await field('端口').fill('1')
+  assert.equal(await field('密码').isEditable(), false)
+  await tab('私钥').click()
+  await field('私钥文件').waitFor()
+  assert.equal(await field('私钥口令').isEditable(), false)
+  await tab('SSH Agent').click()
+  await page.getByText(/使用本机 SSH Agent/).waitFor()
+  assert.equal(await field('私钥文件').count(), 0)
+  await tab('证书').click()
+  await rejected('证书文件')
+  await field('证书文件').fill('example-cert.pub')
+  await button('分组', dialog).click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  assert.equal(await button('分组', dialog).innerText(), '测试环境')
+  await button('跳板机', dialog).click()
+  await page.getByRole('option', { name: 'bastion-01' }).click()
+  await save.click()
+  assert.equal(await hosts.count(), 10)
+  await row('isolated').click()
+  await details.getByText('tester@host.example:1').waitFor()
+  assert.equal(await details.getByText('bastion-01', { exact: true }).count(), 2)
+  await button('编辑配置', details).click()
+  assert.equal(await field('证书文件').inputValue(), 'example-cert.pub')
+  await field('端口').fill('65535')
+  await button('保存并连接', dialog).click()
+  await tabs.first().waitFor()
+  assert.equal(await tabs.first().getAttribute('aria-label'), 'isolated')
+  await button('← 连接中心').click()
+  await row('isolated').click()
+  await details.getByText('tester@host.example:65535').waitFor()
+  console.log('B04 OK')
+
+  await ready()
+  await button('取消收藏 ' + web, table).dblclick()
+  await page.getByText('暂无活动连接').waitFor()
+  assert.equal(await details.count(), 0)
+  await row(web).dblclick()
+  await start()
+  await row(web).press('Enter')
+  await start()
+  await row(web).click()
+  assert.ok(await button('断开连接', details).isEnabled())
+  await button('返回工作台', details).click()
+  await start()
+  await button(web, page.getByRole('complementary', { name: '主机目录' })).click()
+  await start()
+  await row(web).click()
+  await button('断开连接', details).click()
+  await page.getByText('暂无活动连接').waitFor()
+  assert.ok(await button('断开连接', details).isDisabled())
+  await button('连接并打开终端', details).click()
+  await start()
+  console.log('B05 OK')
+}

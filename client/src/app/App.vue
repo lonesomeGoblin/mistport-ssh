@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
+import type { Gateway } from '../gateways/desktop'
+import type { Host } from '../domain/types'
+import { useTerminalRegistry } from '../domain/terminals'
+import Directory from '../features/directory/Directory.vue'
+import Workbench from '../features/workbench/Workbench.vue'
+import Assistant from '../features/assistant/Assistant.vue'
+import Appearance from '../features/appearance/Appearance.vue'
+import TitleBar from './TitleBar.vue'
+import StatusBar from './StatusBar.vue'
+import OverlayHost from './OverlayHost.vue'
+const { gateway } = defineProps<{ gateway: Gateway }>()
+const { fixture } = gateway
+const hosts = shallowRef(gateway.initialHosts())
+const registry = useTerminalRegistry(gateway)
+const { tabs, active, liveIds } = registry
+const directory = useTemplateRef('directory')
+const desk = useTemplateRef('desk')
+const title = useTemplateRef('title')
+const overlay = useTemplateRef('overlay')
+const query = shallowRef('')
+const home = shallowRef(true)
+const modal = shallowRef(false)
+const settings = shallowRef(false)
+const queue = shallowRef(false)
+const pending = shallowRef(0)
+const aiHidden = shallowRef(innerWidth < 950)
+const theme = shallowRef('冷夜极光')
+const folder = shallowRef<string>()
+const unlocked = computed(() => !modal.value && !settings.value)
+watchEffect(() => {
+  document.body.classList.toggle('at-home', home.value)
+  document.body.classList.toggle('has-live', liveIds.value.length > 0)
+})
+function toast(message: string) {
+  overlay.value?.notify(message)
+}
+function goHome() {
+  registry.cancel()
+  queue.value = false
+  settings.value = false
+  home.value = true
+}
+function disconnect(id: string) {
+  const selected = active.value?.host.id === id
+  registry.disconnect(id)
+  queue.value = false
+  if (!active.value) goHome()
+  else if (selected) desk.value?.resetView()
+}
+function close(id: string) {
+  const error = registry.close(id)
+  if (error) toast(error)
+}
+function openSettings() {
+  queue.value = false
+  settings.value = true
+}
+function replace(host: Host) {
+  const others = hosts.value.filter((h) => h.id !== host.id)
+  hosts.value = [host, ...others].sort((a, b) => b.order - a.order)
+}
+async function enter(id: string) {
+  const host = hosts.value.find((h) => h.id === id)
+  if (!host) return
+  try {
+    if (!(await registry.enter(host))) return
+    const current = hosts.value.find((item) => item.id === id)
+    if (current) replace({ ...current, order: Date.now(), used: '刚刚' })
+    home.value = false
+  } catch {
+    toast('无法打开终端，请检查连接配置和服务状态')
+  }
+}
+function save(host: Host, connect: boolean) {
+  try {
+    replace(gateway.save(host))
+    query.value = ''
+    directory.value?.saved(host.id, connect)
+    if (connect) void enter(host.id)
+  } catch {
+    toast('主机库不可用，配置未保存')
+  }
+}
+function favorite(id: string) {
+  const host = hosts.value.find((h) => h.id === id)
+  if (!host) return
+  try {
+    replace(gateway.save({ ...host, favorite: !host.favorite }))
+  } catch {
+    toast('未能更新收藏')
+  }
+}
+async function search(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.defaultPrevented ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 'k'
+  )
+    return
+  event.preventDefault()
+  if (
+    !unlocked.value ||
+    document.querySelector('dialog[open], [aria-modal="true"]:not([aria-hidden="true"])')
+  )
+    return
+  if (!home.value) {
+    goHome()
+    query.value = ''
+    directory.value?.reset()
+    await nextTick()
+  }
+  title.value?.focusSearch()
+}
+window.addEventListener('keydown', search)
+onUnmounted(() => {
+  window.removeEventListener('keydown', search)
+  registry.cancel()
+})
+</script>
+<template>
+  <div class="wallpaper"></div>
+  <div class="bg-photo" id="bgPhoto" aria-hidden="true"></div>
+  <div class="scrim"></div>
+  <div class="grain"></div>
+  <div class="frame">
+    <TitleBar
+      ref="title"
+      v-model:query="query"
+      :home
+      :pending
+      :ai-hidden="aiHidden"
+      :queued="queue"
+      @home="goHome"
+      @create="directory?.create()"
+      @theme="openSettings"
+      @toggle="aiHidden = !aiHidden"
+      @queue="queue = !queue"
+      @disconnect="active && disconnect(active.host.id)"
+    />
+    <Workbench
+      v-if="active"
+      ref="desk"
+      :tabs
+      :active
+      :fixture
+      :visible="!home"
+      :ai-hidden="aiHidden"
+      :queue-open="queue"
+      :download-directory="folder"
+      @close="close"
+      @activate="registry.activate"
+      @add="registry.add"
+      @toast="toast"
+      @queue="queue = $event"
+      @pending="pending = $event"
+    >
+      <Assistant
+        :terminal-name="active.label"
+        :user="active.host.user"
+        :visible="!home && !aiHidden"
+        :fixture
+        @notify="toast"
+      />
+    </Workbench>
+    <Directory
+      ref="directory"
+      :hosts
+      :live-ids="liveIds"
+      :query
+      :visible="home && unlocked"
+      :fixture
+      @enter="enter"
+      @disconnect="disconnect"
+      @favorite="favorite"
+      @save="save"
+      @settings="openSettings"
+      @modal="modal = $event"
+      @toast="toast"
+    />
+    <StatusBar :home :count="tabs.length" :connections="liveIds.length" :theme />
+  </div>
+  <Appearance
+    :open="settings"
+    :fixture
+    @close="settings = false"
+    @theme="theme = $event"
+    @notify="toast"
+    @directory="folder = $event"
+  />
+  <OverlayHost ref="overlay" />
+</template>

@@ -1,0 +1,7 @@
+# 变更记录 · Changelog
+
+## 尚未发行 · Unreleased
+
+- 新增 Windows 优先的 Vue 客户端、主机目录、离线工作台与独立样例构建。Added a Windows-first Vue interface with a host directory, workbench and separate offline sample build.
+- 新增中英文开发手册与本地全文搜索。Added bilingual preview guides and local search.
+- 尚无可用安装包、远程连接或自动更新。Installers, remote sessions and automatic updates are unavailable.

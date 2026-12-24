@@ -1,0 +1,54 @@
+# 客户端开发与验证 · Client checks
+
+在项目根目录执行。运行环境为 Windows x64、Node.js 24、pnpm 12.28.0 与 Edge。浏览器验收使用全新上下文和本机回环地址。首次下载依赖需要网络。
+
+Run from the repository root on Windows x64 with Node.js 24, pnpm 12.28.0 and Edge. The first dependency install needs network access.
+
+```powershell
+pnpm --dir client install --frozen-lockfile --ignore-scripts
+pnpm --dir client run format
+pnpm --dir client run check
+pnpm --dir client run coverage
+pnpm --dir client run build:fixture
+pnpm --dir client run behavior
+pnpm --dir client exec node tests/capture-cancel.mjs
+pnpm --dir client run scenes "$env:TEMP\mistport-$([guid]::NewGuid())"
+pnpm --dir client run build
+pnpm --dir client run production
+```
+
+样例服务使用 127.0.0.1:1421 和独立应用标识，产物写入 `dist-fixture`。普通开发服务使用 127.0.0.1:1420，产物写入 `dist`。两者均未连接真实服务器。单元覆盖率不含浏览器测试。截图驱动只采集候选图，原始基准与精确比对由维护方分开核验。
+
+The sample server uses port 1421 and writes to `dist-fixture`. The default server uses port 1420 and writes to `dist`. Both bind to loopback. Coverage reflects the unit suite. Scene capture collects candidates only. Maintainers verify pixel parity against a separate approved baseline.
+
+每张静态图使用全新 Edge 进程。D01–D05 与 W01–W10 在软件绘制下禁用局部重绘。S01 使用默认软件绘制，在空白初始状态真实点击「主题」。两侧使用相同配置，固定后连续运行两轮，每轮独立检查全部原图尺寸和 RGB 零差异。不得从不同轮次选图。
+
+Each scene starts a fresh Edge process with software rendering. The directory and workbench use full rasterization. The settings drawer uses default rasterization after clicking the theme button. Both sides use the same preset for each scene. Each of two consecutive runs must match every original image exactly.
+
+静态采集按冷启动对齐详情过渡。首次展开从 49.955 ms 起每 33.28 ms 采样，后续展开等待末态。该时间线能复现裁剪边缘的文本绘制，历史帧时间未知。闪烁光标与队列高光在 849 ms 对齐。正常速度的交互另测。仅维护者用 `node client/tests/reference.mjs <run-directory>`，须先验证私有输入与动作清单。脚本逐项打开该目录下按清单生成的 `reference/<id>.html`，除 S01 通过 D01 初始页真实点击主题外，沿用原型导出的同步点击，另运行 `reference/interaction.html`。不要加载外部提供的页面或清单。
+
+The static capture uses an equivalent cold-start transition clock. It does not establish the original frame rate. Run the normal-speed behavior suite separately. The optional reference driver requires a verified local export and its reviewed manifest, both kept outside public source control.
+
+分发前端产物时应同时保留构建生成的 `THIRD-PARTY.txt` 和 `THIRD-PARTY-css-render.txt`。后者收录三个 css-render 包在 npm 归档中缺失的上游许可正文。原生依赖的分发清单另行核验。
+
+Ship both third-party notice files with the web assets. The supplement includes the upstream license for the three css-render packages. Native dependency notices require a separate review.
+
+## Windows 桌面开发 · Desktop development
+
+需 Rust MSVC 工具链、C++ Build Tools、Windows SDK 和 WebView2。先检查 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/)。发布包暂未开启。Do not distribute development binaries. Use distinct Cargo output trees for the two modes.
+
+```powershell
+cargo fmt --manifest-path client/src-tauri/Cargo.toml --check
+cargo clippy --manifest-path client/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path client/src-tauri/Cargo.toml --locked
+pnpm --dir client exec tauri dev
+```
+
+退出上述开发进程后，在单独的 PowerShell 窗口运行样例模式。Run the fixture in another shell after stopping the default client.
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'mistport-fixture-target'
+pnpm --dir client exec tauri dev --config src-tauri/tauri.fixture.conf.json
+```
+
+`unconfig@7.5.0` 发布的声明文件引用未定义的 `Args[0]`。锁定补丁仅将该参数还原为实现所用的可选布尔值。上游修正后重新验证并移除。The lockfile pins a declaration-only fix for the optional boolean parameter of `load(force = false)`. Runtime code is unchanged.

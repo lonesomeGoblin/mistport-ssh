@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { useTemplateRef } from 'vue'
+import type { Host } from '../../domain/types'
+import { authLabel, favorites, scopes } from './hosts'
+import FavoriteButton from './FavoriteButton.vue'
+import HostSummary from './HostSummary.vue'
+
+defineProps<{
+  rows: Host[]
+  pickedId?: string
+  live: ReadonlySet<string>
+  detailsOpen: boolean
+  recentFirst: boolean
+  scope: string
+}>()
+const emit = defineEmits<{
+  inspect: [id: string]
+  enter: [id: string]
+  favorite: [id: string]
+  sort: []
+  changeScope: [scope: string]
+}>()
+const list = useTemplateRef<HTMLDivElement>('list')
+
+function selectScope(event: Event) {
+  if (event.target instanceof HTMLSelectElement) emit('changeScope', event.target.value)
+}
+
+function revealSelection(focus: boolean) {
+  const chosen = list.value?.querySelector<HTMLElement>('.chosen')
+  chosen?.scrollIntoView({ block: 'nearest' })
+  if (focus) chosen?.querySelector<HTMLElement>('.dir-subject')?.focus({ preventScroll: true })
+  return Boolean(chosen)
+}
+
+defineExpose({ revealSelection })
+</script>
+
+<template>
+  <main class="glass-panel dir-main">
+    <div class="dir-title">
+      <span id="dirName">{{ scope }}</span>
+      <span id="dirCount" class="count-pill">{{ rows.length }}</span>
+      <select id="dirFilter" aria-label="选择分组" :value="scope" @change="selectScope">
+        <option v-for="group in scopes" :key="group">{{ group }}</option>
+      </select>
+      <button class="ghost-btn" id="dirSort" @click="emit('sort')">
+        {{ recentFirst ? '上次连接 ↓' : '主机名称 ↑' }}
+      </button>
+    </div>
+    <div class="dir-line headings">
+      <span>主机 / 登录地址</span><span>分组</span><span>认证方式</span><span>上次连接</span>
+    </div>
+    <div id="dirRows" ref="list" aria-label="主机列表">
+      <div
+        v-for="host in rows"
+        :key="host.id"
+        class="dir-line"
+        tabindex="-1"
+        :class="{ chosen: pickedId === host.id }"
+        :data-host="host.id"
+        @click="emit('inspect', host.id)"
+        @dblclick="emit('enter', host.id)"
+      >
+        <HostSummary
+          :host="host"
+          role="button"
+          tabindex="0"
+          aria-controls="hostDetails"
+          :aria-expanded="detailsOpen && pickedId === host.id"
+        />
+        <span class="conn-group-tag">{{ host.group }}</span>
+        <span class="conn-auth">{{ authLabel(host) }}</span>
+        <span class="last-used" :class="{ live: live.has(host.id) }">
+          {{ live.has(host.id) ? '已连接' : host.used || '从未连接' }}
+        </span>
+        <FavoriteButton
+          :host="host"
+          :removes-row="scope === favorites"
+          @toggle="emit('favorite', $event)"
+        />
+      </div>
+      <div v-if="!rows.length" class="conn-empty">
+        <b>没有匹配的主机</b><span>换个关键词或分组试试</span>
+      </div>
+    </div>
+    <div class="file-statusbar">
+      <span>单击查看详情，双击打开终端</span><span class="status-right">↑ ↓ 选择　Enter 连接</span>
+    </div>
+  </main>
+</template>

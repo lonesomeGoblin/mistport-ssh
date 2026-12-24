@@ -1,0 +1,20 @@
+# 雾港 SSH
+
+[English](README.en.md) · [快速开始](website/start.md) · [工作台手册](website/manual.md) · [安全与隐私](website/privacy.md)
+
+Mistport SSH 是面向 Windows 的桌面 SSH 客户端项目。当前可以离线试用连接中心、终端标签、文件草稿、传输队列、监控布局和模型选择。真实 SSH、SFTP、模型调用和安装包尚未开放。请勿输入真实凭据。
+
+## 运行离线样例
+
+使用 Node.js 24、pnpm 12.28.0 和 Edge。在项目根目录执行以下命令。
+
+```powershell
+pnpm --dir client install --frozen-lockfile --ignore-scripts
+pnpm --dir client fixture
+```
+
+打开 http://127.0.0.1:1421/ 。选择样例主机，从详情进入工作台。返回中心会保留终端和文件草稿。刷新窗口会重置样例数据。默认开发入口使用 1420 端口，从空主机库启动。
+
+## 验证与协作
+
+见[构建与测试](client/README.md)、[贡献指南](CONTRIBUTING.md)、[安全报告](SECURITY.md)、[路线图](ROADMAP.md)和[变更记录](CHANGELOG.md)。[Apache-2.0](LICENSE) 适用于本项目可授权的原创代码。第三方组件保留各自许可证。

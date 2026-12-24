@@ -1,0 +1,4 @@
+minimumReleaseAge: 1440
+# Upstream emits an undeclared Args[0] for load(force = false).
+patchedDependencies:
+  unconfig@7.5.0: patches/unconfig-7.5.0.patch
