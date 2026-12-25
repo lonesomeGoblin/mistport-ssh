@@ -152,7 +152,19 @@ jobs:
             Start-Service -Name ssh-agent
             $case = 'ssh::transport::agent_tests::hosted_agent_loopback'
             $result = cargo test --manifest-path $manifest --frozen --features hosted-agent-test $case -- --exact
-            if ($LASTEXITCODE) { throw 'Windows Agent test failed' }
+            if ($LASTEXITCODE) {
+              # Print only exact, static failure labels. Never dump captured test output.
+              $labels = @(
+                'refusing Agent access', 'expected a fresh Agent', 'Agent binding probe failed',
+                'test identity was not confirmed', 'Agent cleanup failed',
+                'Agent removal was not confirmed', 'bound Agent login failed',
+                'agent login did not finish'
+              )
+              foreach ($label in $labels) {
+                if ($result -ccontains $label) { throw $label }
+              }
+              throw 'Windows Agent test failed'
+            }
             if ($result -cnotcontains "test $case ... ok") { throw 'Missing Agent test result' }
             $result
           } finally {

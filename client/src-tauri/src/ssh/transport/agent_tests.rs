@@ -295,6 +295,21 @@ async fn hosted_agent_loopback() {
         "expected a fresh Agent"
     );
 
+    // Check the required extension before adding an identity. No fallback to
+    // unbound authentication when an older service rejects this request.
+    let probe = loopback(key().public_key().clone(), async |_link, binding| {
+        let mut client = AgentClient::connect_named_pipe(PIPE)
+            .await
+            .map_err(|_| ())?;
+        client.bind_session(&binding, false).await.map_err(|_| ())?;
+        Ok(true)
+    })
+    .await;
+    assert!(
+        matches!(probe, (Ok(true), false)),
+        "Agent binding probe failed"
+    );
+
     let identity = key();
     let public = identity.public_key().clone();
     let install = async {
