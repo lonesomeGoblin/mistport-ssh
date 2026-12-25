@@ -1,0 +1,71 @@
+# Windows 发行核验 · Windows release verification
+
+**当前没有正式安装包。** 日常推送只到 `develop`。托管机试装使用一次性未签名构建，不上传附件。恢复[受保护的 PR 流程](../CONTRIBUTING.md)并取得审批后，才可推进稳定分支和正式发行。官网只从核实过的稳定版本部署。
+
+**No official installer is available.** Routine pushes go to `develop`. The disposable Windows job tests an unsigned build and uploads no installer. Restore the [protected PR process](../CONTRIBUTING.md) and obtain approval before advancing the stable branch and publishing. Deploy the website from verified stable content only.
+
+## 候选与证据 · Candidates and evidence
+
+1. 记录通过集成验收的 `develop` 完整提交号，冻结 `release/X.Y.Z`。依次核验 `vX.Y.Z-beta.N`、`vX.Y.Z-rc.N`。候选变更后递增序号并重验。预发布须明确标记。核对最终 `main` 与候选差异，再从干净的最终提交重建。禁止移动或覆盖已发布的标签。
+2. 对照版本标签核对 `client/package.json`、`client/src-tauri/Cargo.toml`、锁文件中的本项目版本和 `tauri.conf.json`。版本字段不带前缀 `v`。核实[变更记录](../CHANGELOG.md)、双语说明、安装前提、已知风险和恢复步骤。
+3. 按[构建与安装说明](../client/README.md)冻结依赖。保存源提交、构建环境、检查链接、工具摘要、许可、SBOM、签名状态和来源证明。构建、签名、发布和 Pages 使用分离的权限。对最后一次签名之后的确切附件生成 SHA-256 清单，逐个核对文件名和字节数。
+
+1. Freeze the tested `develop` SHA on `release/X.Y.Z`. Test `vX.Y.Z-beta.N` before `vX.Y.Z-rc.N`. Mark prereleases and increment the sequence and retest each changed candidate. Review the final `main` diff and rebuild from that clean commit. Never move or overwrite a published tag.
+2. Match the tag without its leading `v` to the client package, Cargo manifest, application entry in the lockfile and Tauri configuration. Review the [changelog](../CHANGELOG.md), both languages, prerequisites, known risks and recovery steps.
+3. Follow the [frozen build instructions](../client/README.md). Record the source SHA, environment, CI runs, tool digests, licenses, SBOM, signature status and provenance. Separate build, signing, publishing and Pages permissions. Generate the SHA-256 manifest from the final bytes after signing. Check every filename and size.
+
+## 实机验收 · Installed checks
+
+仅用获授权的隔离桌面、合成账户和专用文件。每行记录版本、环境、操作、预期、实际、证据及未覆盖项。勿上传凭据、私有主机、对话、文件内容或未脱敏的桌面截图。
+
+Use authorized, isolated desktops, synthetic accounts and dedicated files. For each row record the build, environment, steps, expected and observed results, evidence and gaps. Keep secrets, private endpoints, conversations, file contents and raw desktop captures out of public reports.
+
+| 项目 | 验收操作 | Checks |
+| --- | --- | --- |
+| R01 | 直连与单跳，四种认证、系统口令窗口、指纹变化、拒绝、超时、重复和取消。失败不留会话或更新成功时间 | Direct and single-hop login, four methods, native prompts, changed keys, denial, timeout, duplicate attempts and cancellation. Leave no session behind and preserve prior success times on failure |
+| R02 | 中文输入与回显、窗口尺寸、多终端隔离、断线重连不重放、退出清理 | Check Chinese input and echo, resizing, PTY isolation, reconnect without replay and cleanup |
+| R03 | 在专用目录列举、增删和改名，双向传输核对哈希，保存后重读。验证权限、二进制、大文件、并发编辑和失败保稿 | List, create, rename and delete in a dedicated directory. Compare hashes after upload and download. Read back saves and test permissions, binary and large files, concurrent edits and draft recovery |
+| R04 | 跨主机同名、暂停、断开、续传、版本变化、空间不足、取消及残留文件。对照目标机监控采样 | Check identical names across hosts, pause, disconnect, resume, version changes, low space, cancellation and leftovers. Compare metrics with samples from the host |
+| R05 | 本机模型与测试 API 分别验证授权、拒绝、取消、超时、切换不发送。插入不执行，逐条核对目标与命令。日志、截图和数据库无明文密钥 | Exercise local and API consent, refusal, cancellation and timeout. Switching sends nothing. Insertion never runs a command. Confirm each target and command. Check logs, captures and databases for plaintext secrets |
+| R06 | 在安装版 WebView2 验证页面和交互，检查新装、重启、升级、回滚、卸载、配置与凭据引用、目录授权和退出清理。确认生产包无样例入口 | Verify installed WebView2 pages and interactions, fresh install, restart, upgrade, rollback, removal, profiles, credential references, directory grants, cleanup and absence of fixture entry points |
+
+## 下载后复查 · Verify a download
+
+从项目官方 Release 下载附件到独立本地目录。通过可信来源核对标签对应的提交和附件来源证明。以下 PowerShell 片段只读检查声明已签名的 x64 安装包。先将 `$installerPath` 设为完整文件路径，`$expectedVersion` 设为已核实的版本字符串，`$expectedSha256` 设为独立核实的清单值。请勿用待查文件自身生成期望值。
+
+Download the asset from the official project Release into a dedicated local directory. Verify the tag, commit and artifact provenance through a trusted channel. For a package advertised as signed, set `$installerPath` to its full path, `$expectedVersion` to the verified version string and `$expectedSha256` to the independently verified manifest value. Never derive the expected hash from the download being checked. This PowerShell check does not run the installer.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$file = Get-Item -LiteralPath $installerPath -Force
+if ($file.PSIsContainer -or $file.Length -le 0 -or
+    $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Expected a local installer file' }
+if ($expectedSha256 -notmatch '\A[0-9a-fA-F]{64}\z') { throw 'Expected a SHA-256 digest' }
+$actual = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+if ($actual -ne $expectedSha256) { throw 'Installer SHA-256 mismatch' }
+$info = $file.VersionInfo
+if ($file.Name -cne "Mistport SSH_${expectedVersion}_x64-setup.exe" -or
+    $info.ProductName -cne 'Mistport SSH' -or $info.FileVersion -cne $expectedVersion -or
+    $info.ProductVersion -cne $expectedVersion) { throw 'Installer version or product mismatch' }
+$signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+[pscustomobject]@{
+  Version = $info.ProductVersion
+  Bytes = $file.Length
+  SHA256 = $actual
+  Status = $signature.Status
+  Publisher = $signature.SignerCertificate.Subject
+}
+if ($signature.Status -ne 'Valid') { throw 'No valid signature. Stop before installation.' }
+```
+
+还须独立核实发布者和签名证书，核对最终来源证明。未签名测试包会在最后一步停止。证书缺失时如实标注，禁用未经签名验证的更新。发现不符时暂停分发，隔离附件并[私下报告](../SECURITY.md)。
+
+Independently verify the publisher, signing certificate and final provenance. Unsigned test builds stop at the last check. Disclose missing signatures and keep unverified updates disabled. Isolate mismatches, pause distribution and [report privately](../SECURITY.md).
+
+## 发布与恢复 · Publication and recovery
+
+- 用实际下载的附件重跑 R06，重新核验安装、启动、重启、升级、配置兼容、回滚和卸载，核对两个语言的版本、下载地址、摘要和说明。通过独立部署任务验证 Pages 子路径、资源、搜索、移动端与 404。保留上次可用部署。
+- 回滚前结束传输并退出，保留新版数据。按[备份恢复步骤](../website/download.md)使用匹配的旧版和备份副本。问题修复从受影响的稳定基线出发，发布新补丁，回流到 `develop` 和受影响的候选分支。
+
+- Repeat R06 with the downloaded asset, including installation, startup, restart, upgrade, configuration compatibility, rollback and removal. Match versions, links, digests and notes in both languages. Use a separate Pages deployment job and verify the subpath, assets, search, mobile layout and 404 page. Retain the previous good deployment.
+- Finish transfers and exit before rollback. Preserve the new data. Follow the [backup recovery guide](../website/en/download.md) with the matching previous build and a copy of its backup. Ship fixes from the affected stable baseline as a new patch and merge them back into `develop` and affected candidates.

@@ -6,6 +6,7 @@ Mistport SSH is a Windows-first desktop project for managing hosts, terminals, r
 
 - [中文说明](../README.zh-CN.md) · [English guide](../README.en.md)
 - [构建与验证 · Build and test](../client/README.md)
+- [发行核验 · Release verification](RELEASING.md)
 - [路线图 · Roadmap](../ROADMAP.md)
 - [贡献指南 · Contributing](../CONTRIBUTING.md)
 - [行为准则 · Code of conduct](../CODE_OF_CONDUCT.md)

@@ -16,6 +16,8 @@ Maintainers currently commit to `develop` and push fast-forward updates. Opening
 
 Fetch first and verify the exact commits and final diff. Use focused commits with Chinese titles and bodies. Preserve licensing, privacy, independent reviews, functional tests and visual gates. Check the remote SHA and applicable CI after pushing. Resolve divergence before proceeding. Stop affected delivery on failure and correct published changes with a new commit.
 
+[Windows 发行核验 · Windows release verification](.github/RELEASING.md)
+
 ## 恢复 PR 时的限制 · Rules for resuming pull requests
 
 恢复时先在 GitHub 将 `develop` 重新纳入与 `main`、`release/*` 相同的 PR 规则。核验实际生效的规则，确认没有保护空档，再移除多余的过渡规则并更新本节和项目指令。保留 [PR 模板](.github/pull_request_template.md) 和现有检查工作流。
