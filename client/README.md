@@ -137,13 +137,17 @@ The current lockfile uses these supplements for crates missing license texts.
 
 ### 打包与安装 · Build and install
 
-安装器使用单独的 NSIS 配置。普通 Cargo、开发服务器和样例均不依赖生产目录的许可文件。在安装 WebView2 Evergreen 的干净 Windows 测试用户下构建，首次打包需要获取 Tauri 固定版本的 NSIS 工具。应用依赖锁定，打包时重建前端并收录许可。以下仅用于本地测试，尚无签名或正式发布。
+在已安装 WebView2 Evergreen 的干净 Windows 测试账户中构建。先按上表准备三份归档，设置 `MISTPORT_ARCHIVES`，并为打包指定独立的 Cargo 目标目录。普通 Cargo、开发服务器和样例构建不依赖安装器缓存。
 
-Build under a clean Windows test account with the Evergreen WebView2 Runtime installed. The explicit NSIS config keeps generated notices out of ordinary Cargo and fixture builds. The first bundle needs Tauri’s pinned NSIS tools. This local build is unsigned. No public release is available.
+NSIS 构建会重建前端并生成许可。打包前，脚本从已校验的 NSIS 和插件归档准备 `$env:CARGO_TARGET_DIR\.tauri`，逐文件比对工具和插件的两份副本。已有缓存如含链接、文件缺失、内容变化或多余项，构建会中止。保留异常目录以便核查，换用新的空目标目录再试。不要与其他进程共享可写构建目录。该检查只覆盖打包前的文件状态。以下仅用于本地测试，尚无签名或正式发布。
+
+Build under a clean Windows test account with the Evergreen WebView2 Runtime installed. Prepare the three archives listed above, set `MISTPORT_ARCHIVES` and use a dedicated Cargo target directory. Ordinary Cargo, development and fixture builds do not need the installer cache.
+
+The NSIS build rebuilds the frontend and generates notices. Before packaging, the script prepares `$env:CARGO_TARGET_DIR\.tauri` from the verified NSIS and plugin archives. It compares each tool and both copies of the plugin files. Linked, missing, modified or unexpected entries stop the build. Preserve a mismatched cache for review and retry with a fresh target directory. Use a private writable build directory because the check covers only the files present at preflight. This local build is unsigned. No public release is available.
 
 ```powershell
 $env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'mistport-installer-target'
-pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json '--' --locked
+pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json '--' --frozen
 Get-FileHash -Algorithm SHA256 -Path "$env:CARGO_TARGET_DIR/release/bundle/nsis/*-setup.exe"
 ```
 

@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "pnpm run build && python -I -B tools/native_inventory.py"
+    "beforeBuildCommand": "pnpm run build && python -I -B tools/native_inventory.py && python -I -B tools/nsis_cache.py"
   },
   "bundle": {
     "active": true,

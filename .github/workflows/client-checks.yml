@@ -127,6 +127,8 @@ jobs:
           python -I -B tools/native_inventory.py --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I -B tests/test_native_inventory.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B tests/test_nsis_cache.py
 
       - name: Check native code with Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --all-targets -- -D warnings
