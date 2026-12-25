@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBuildCommand": "pnpm run build && python -I -B tools/native_inventory.py"
+  },
   "bundle": {
     "active": true,
     "targets": [
@@ -10,6 +13,8 @@
     "license": "Apache-2.0",
     "resources": {
       "../../LICENSE": "licenses/LICENSE",
+      "target/notices/THIRD-PARTY-native.txt": "licenses/THIRD-PARTY-native.txt",
+      "target/notices/native.cdx.json": "licenses/native.cdx.json",
       "../dist/THIRD-PARTY.txt": "licenses/THIRD-PARTY.txt",
       "../dist/THIRD-PARTY-css-render.txt": "licenses/THIRD-PARTY-css-render.txt"
     },

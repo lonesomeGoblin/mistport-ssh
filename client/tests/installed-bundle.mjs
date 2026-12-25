@@ -42,9 +42,14 @@ assert.equal(digest(binary), digest(source), 'Unexpected installed executable co
 const tauri = fileURLToPath(new URL('../src-tauri/', import.meta.url))
 const { bundle } = JSON.parse(await readFile(resolve(tauri, 'tauri.nsis.conf.json'), 'utf8'))
 const resources = Object.entries(bundle.resources)
-assert.ok(resources.length >= 3)
+assert.deepEqual(resources.map(([, output]) => output).sort(), [
+  'licenses/LICENSE',
+  'licenses/THIRD-PARTY-css-render.txt',
+  'licenses/THIRD-PARTY-native.txt',
+  'licenses/THIRD-PARTY.txt',
+  'licenses/native.cdx.json',
+])
 for (const [input, output] of resources) {
-  assert.match(output, /^licenses\/[A-Za-z0-9_-]+(?:\.txt)?$/)
   const expected = await regularFile(resolve(tauri, input))
   const actual = await regularFile(resolve(dirname(installed), output))
   assert.equal(digest(expected), digest(actual), output)

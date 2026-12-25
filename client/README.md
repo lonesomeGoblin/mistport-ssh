@@ -95,6 +95,40 @@ Native buffer tests use random data in memory. Agent tests use a private in-memo
 
 ## Windows x64 安装验收 · Installer verification
 
+### Windows 原生依赖 · Native dependencies
+
+仅 NSIS 构建另需 Python 3.11+（命令 `python`），使用标准库。先用 `cargo fetch --locked --manifest-path client/src-tauri/Cargo.toml` 准备默认 crates.io 缓存。把以下原始归档按表中名称保存到同一独立目录，不要解压或执行。用环境变量 `MISTPORT_ARCHIVES` 指向该目录。打包前自动离线生成清单。普通开发与样例构建不依赖这些输入。
+
+For NSIS only, install Python 3.11+ as `python` and populate the default crates.io cache with the locked fetch above. Save the following archives unchanged in one separate directory using the listed names. Set `MISTPORT_ARCHIVES` to that directory. The bundle hook builds the inventory offline using the Python standard library. Ordinary development and fixture builds skip this step.
+
+| 归档 · Archive | SHA-256 |
+| --- | --- |
+| [WebView2.1.0.3800.47.nupkg](https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3800.47) | `56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db` |
+| [nsis-3.13.zip](https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip) | `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8` |
+| [nsis_tauri_utils.zip](https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip) | `83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96` |
+
+```powershell
+$env:MISTPORT_ARCHIVES = Read-Host 'Archive directory'
+python -I -B client/tools/native_inventory.py
+python -I -B client/tools/native_inventory.py --check
+python -I -B client/tests/test_native_inventory.py
+```
+
+在 `client/src-tauri/target/notices` 生成 `THIRD-PARTY-native.txt` 和 `native.cdx.json`，安装后位于 `licenses`。清单采用 CycloneDX 1.6，包含 Windows x64 的 Cargo 解析图（含构建和测试）、内嵌 SQLite、静态 WebView2 加载器及 NSIS 和插件。归档和加载器须逐项校验 SHA-256。清单不覆盖前端、操作系统和编译器运行库，不能证明实际使用的全部工具或二进制来源。锁文件、平台或安装工具变化后应重新审查来源、许可和归档，核对实际打包工具与构建记录。
+
+The two files under `client/src-tauri/target/notices` install into `licenses`. The CycloneDX 1.6 inventory covers the Windows x64 Cargo graph including build and test packages, bundled SQLite, the WebView2 static loader, NSIS and its plugin. Hashes identify crate archives, SQLite source, the static library and installer tool archives respectively. Web assets, OS and compiler runtimes are outside scope. Recheck actual tools and provenance separately. Review licenses and sources whenever the lockfile, target or bundler changes.
+
+缺失许可正文的包使用已核对的补充来源。下列对应关系仅适用于当前锁文件。
+
+The current lockfile uses these supplements for crates missing license texts.
+
+- `alloc-stdlib` uses the [upstream BSD text](https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE), also shipped by `alloc-no-stdlib`.
+- `delegate` uses its Apache-2.0 option. `pageant`, `russh`, `russh-cryptovec` and `russh-util` use the same standard Apache text.
+- `selectors` uses the MPL-2.0 text shipped by `cssparser`. The notice index links each exact crate source including MPL-covered code.
+- WebView2 Rust bindings use the identical MIT license from the locked [bindings and sys](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [macros](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE) revisions. The Microsoft SDK license and notices accompany the matched loader separately.
+
+### 打包与安装 · Build and install
+
 安装器使用单独的 NSIS 配置。普通 Cargo、开发服务器和样例均不依赖生产目录的许可文件。在安装 WebView2 Evergreen 的干净 Windows 测试用户下构建，首次打包需要获取 Tauri 固定版本的 NSIS 工具。应用依赖锁定，打包时重建前端并收录许可。以下仅用于本地测试，尚无签名或正式发布。
 
 Build under a clean Windows test account with the Evergreen WebView2 Runtime installed. The explicit NSIS config keeps generated notices out of ordinary Cargo and fixture builds. The first bundle needs Tauri’s pinned NSIS tools. This local build is unsigned. No public release is available.
