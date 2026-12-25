@@ -122,6 +122,10 @@ python -I -B client/tests/test_native_inventory.py
 
 The two files under `client/src-tauri/target/notices` install into `licenses`. The CycloneDX 1.6 inventory covers the Windows x64 Cargo graph including build and test packages, bundled SQLite, the WebView2 static loader, NSIS and its plugin. Hashes identify crate archives, SQLite source, the static library and installer tool archives respectively. Web assets, OS and compiler runtimes are outside scope. Recheck actual tools and provenance separately. Review licenses and sources whenever the lockfile, target or bundler changes.
 
+维护者推送触发 Windows 客户端检查时，工作流从 NuGet 和 Tauri 官方发布地址下载上表三份归档，校验哈希后读取许可。随后离线重建并比对清单，运行清单测试。此步骤不执行归档中的程序，也不上传安装包。
+
+On maintainer pushes that trigger Windows client checks, CI downloads the three archives from NuGet and the Tauri project releases. It checks each digest before reading license entries, reproduces the inventory offline, compares the files and runs the inventory tests. This step runs no programs from the archives and publishes no installer.
+
 缺失许可正文的包使用已核对的补充来源。下列对应关系仅适用于当前锁文件。
 
 The current lockfile uses these supplements for crates missing license texts.

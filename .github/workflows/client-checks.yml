@@ -103,6 +103,31 @@ jobs:
       - name: Fetch locked crates
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
 
+      - name: Verify Windows license notices and CycloneDX inventory
+        if: github.event_name == 'push'
+        timeout-minutes: 5
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          $archives = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'mistport-archives') -ErrorAction Stop
+          $env:MISTPORT_ARCHIVES = $archives.FullName
+          # native_inventory.py checks each pinned SHA-256 before reading archive entries.
+          $sources = @{
+            'WebView2.1.0.3800.47.nupkg' = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3800.47/microsoft.web.webview2.1.0.3800.47.nupkg'
+            'nsis-3.13.zip' = 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip'
+            'nsis_tauri_utils.zip' = 'https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip'
+          }
+          foreach ($source in $sources.GetEnumerator()) {
+            $path = Join-Path $archives.FullName $source.Key
+            curl.exe --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 4 --max-filesize 16777216 --connect-timeout 10 --max-time 60 --retry 1 --output $path $source.Value
+            if ($LASTEXITCODE) { throw "Cannot fetch $($source.Key)" }
+          }
+          python -I -B tools/native_inventory.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B tools/native_inventory.py --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B tests/test_native_inventory.py
+
       - name: Check native code with Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --all-targets -- -D warnings
 
