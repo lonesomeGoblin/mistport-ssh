@@ -72,10 +72,14 @@ async fn prompt<T: Send + 'static>(
 pub(crate) async fn select(
     hwnd: isize,
     profile: &Profile,
+    role: &'static str,
     cancel: &mut oneshot::Receiver<()>,
 ) -> Result<Identity, Error> {
     let mut key = prompt(cancel, move || {
-        let bytes = windows::choose(hwnd, "雾港 SSH · 选择本机 OpenSSH Ed25519 私钥")?;
+        let bytes = windows::choose(
+            hwnd,
+            &format!("雾港 SSH · {role} · 选择本机 OpenSSH Ed25519 私钥"),
+        )?;
         parse_key(&bytes)
     })
     .await?;
@@ -84,7 +88,10 @@ pub(crate) async fn select(
             prompt(cancel, {
                 let public = key.public_key().clone();
                 move || {
-                    let bytes = windows::choose(hwnd, "雾港 SSH · 选择匹配的 OpenSSH 用户证书")?;
+                    let bytes = windows::choose(
+                        hwnd,
+                        &format!("雾港 SSH · {role} · 选择匹配的 OpenSSH 用户证书"),
+                    )?;
                     certificate(&bytes, &public)
                 }
             })
@@ -95,7 +102,7 @@ pub(crate) async fn select(
     };
     if key.is_encrypted() {
         let message = format!(
-            "请输入私钥口令（仅本次）\n目标  {}@{}:{}\n公钥  {}",
+            "请输入私钥口令（仅本次）\n{role}  {}@{}:{}\n公钥  {}",
             profile.user,
             profile.host,
             profile.port,
@@ -122,6 +129,7 @@ pub(crate) async fn select(
 pub(crate) async fn select(
     _: isize,
     _: &Profile,
+    _: &str,
     _: &mut oneshot::Receiver<()>,
 ) -> Result<Identity, Error> {
     Err(Error::Unavailable)

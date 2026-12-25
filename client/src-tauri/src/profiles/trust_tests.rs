@@ -22,12 +22,13 @@ fn migrate_v1_preserves_profiles_without_trusting_hosts() {
     let mut db = legacy(&path);
     let gate = db.save(draft("gate")).unwrap();
     let mut leaf = draft("leaf");
+    leaf.host = "leaf.invalid".into();
     leaf.jump = gate.id.clone();
     let leaf = db.save(leaf).unwrap();
     drop(db);
     let db = path.open();
-    assert!(db.list().unwrap() == [gate, leaf.clone()]);
-    assert_eq!(db.trusted(&leaf).unwrap(), None);
+    assert_eq!(db.route_keys(&leaf, &gate).unwrap(), (None, None));
+    assert!(db.list().unwrap() == [gate, leaf]);
     assert_eq!(
         db.db
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))

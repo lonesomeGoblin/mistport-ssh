@@ -6,7 +6,7 @@
 - The desktop app saves profiles and single-hop routes locally. After a conflicting edit, the list refreshes and the form retains the unsaved draft.
 - Sample workspaces provide terminal tabs, file drafts, monitoring, a download queue and a model chooser.
 - Four themes, accent colors and background cropping are available.
-- The desktop app checks direct SSH host identities and blocks changed keys.
+- The desktop app supports direct and single-hop SSH. It checks gateway and destination fingerprints separately and blocks changed keys.
 - The Windows development build opens multiple live terminals after separate login confirmation. Native credential prompts, storage and the system Agent still need verification.
 - Inventory schema v4 adds key and certificate authentication with native file selection on each login. It stores the latest login only after the first terminal attaches. Older builds cannot open it. Close the app and back up the test directory before upgrading.
 

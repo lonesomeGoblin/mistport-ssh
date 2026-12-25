@@ -15,7 +15,12 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{net::TcpStream, sync::oneshot, time::timeout};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    sync::oneshot,
+    time::timeout,
+};
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Failure {
@@ -58,9 +63,26 @@ impl client::Handler for Verifier {
 }
 
 struct SocketGuard(std::net::TcpStream);
+impl SocketGuard {
+    fn close(&self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
 impl Drop for SocketGuard {
     fn drop(&mut self) {
-        let _ = self.0.shutdown(Shutdown::Both);
+        self.close();
+    }
+}
+
+// A borrowed probe can be cancelled after russh spawns a key-exchange task.
+// Wake that task even if the caller still holds the gateway while unwinding.
+struct PendingProbe<'a>(Option<&'a SocketGuard>);
+impl Drop for PendingProbe<'_> {
+    fn drop(&mut self) {
+        if let Some(guard) = self.0 {
+            guard.close();
+        }
     }
 }
 
@@ -88,14 +110,20 @@ fn config() -> Arc<client::Config> {
     Arc::new(config)
 }
 
+async fn observe(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+) -> Result<HostKey, Failure> {
+    let (tx, mut rx) = oneshot::channel();
+    match client::connect_stream(config(), stream, Verifier::Observe(Some(tx))).await {
+        Err(russh::Error::UnknownKey) => rx.try_recv().map_err(|_| Failure::Handshake),
+        _ => Err(Failure::Handshake),
+    }
+}
+
 pub(super) async fn probe(host: &str, port: u16, limit: Duration) -> Result<HostKey, Failure> {
     timeout(limit, async {
-        let (socket, _guard) = socket(host, port).await?;
-        let (tx, mut rx) = oneshot::channel();
-        match client::connect_stream(config(), socket, Verifier::Observe(Some(tx))).await {
-            Err(russh::Error::UnknownKey) => rx.try_recv().map_err(|_| Failure::Handshake),
-            _ => Err(Failure::Handshake),
-        }
+        let (stream, _guard) = socket(host, port).await?;
+        observe(stream).await
     })
     .await
     .map_err(|_| Failure::Timeout)?
@@ -103,12 +131,19 @@ pub(super) async fn probe(host: &str, port: u16, limit: Duration) -> Result<Host
 
 pub(super) struct Link {
     handle: client::Handle<Verifier>,
-    _guard: SocketGuard,
+    guard: SocketGuard,
+    // Keep the authenticated outer session alive for the lifetime of the inner one.
+    gateway: Option<Box<client::Handle<Verifier>>>,
+    authenticated: bool,
 }
 
 impl Link {
-    pub(super) async fn pinned(host: &str, port: u16, key: HostKey) -> Result<Self, Failure> {
-        let (stream, guard) = socket(host, port).await?;
+    async fn open(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        key: HostKey,
+        guard: SocketGuard,
+        gateway: Option<Box<client::Handle<Verifier>>>,
+    ) -> Result<Self, Failure> {
         let handle = client::connect_stream(config(), stream, Verifier::Pinned(key))
             .await
             .map_err(|error| match error {
@@ -117,15 +152,70 @@ impl Link {
             })?;
         Ok(Self {
             handle,
-            _guard: guard,
+            guard,
+            gateway,
+            authenticated: false,
         })
+    }
+
+    pub(super) async fn pinned(host: &str, port: u16, key: HostKey) -> Result<Self, Failure> {
+        let (stream, guard) = socket(host, port).await?;
+        Self::open(stream, key, guard, None).await
+    }
+
+    async fn tunnel(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<russh::ChannelStream<client::Msg>, Failure> {
+        if !self.authenticated || self.gateway.is_some() {
+            return Err(Failure::Handshake);
+        }
+        // Only the gateway resolves the target. No local fallback or agent forwarding.
+        self.handle
+            .channel_open_direct_tcpip(host, port.into(), "127.0.0.1", 0)
+            .await
+            .map(russh::Channel::into_stream)
+            .map_err(|_| Failure::Network)
+    }
+
+    pub(super) async fn probe_via(
+        &self,
+        host: &str,
+        port: u16,
+        limit: Duration,
+    ) -> Result<HostKey, Failure> {
+        let mut pending = PendingProbe(Some(&self.guard));
+        let result = timeout(limit, async {
+            let stream = self.tunnel(host, port).await?;
+            observe(stream).await
+        })
+        .await
+        .map_err(|_| Failure::Timeout)?;
+        pending.0 = None;
+        result
+    }
+
+    pub(super) async fn pinned_via(
+        self,
+        host: &str,
+        port: u16,
+        key: HostKey,
+    ) -> Result<Self, Failure> {
+        let stream = self.tunnel(host, port).await?;
+        Self::open(stream, key, self.guard, Some(Box::new(self.handle))).await
+    }
+
+    fn finish_auth(&mut self, result: client::AuthResult) -> bool {
+        self.authenticated = result.success();
+        self.authenticated
     }
 
     pub(super) async fn password(&mut self, user: &str, value: &str) -> bool {
         self.handle
             .authenticate_password(user, value)
             .await
-            .is_ok_and(|result| result.success())
+            .is_ok_and(|result| self.finish_auth(result))
     }
 
     pub(super) async fn identity(
@@ -160,7 +250,7 @@ impl Link {
             }
             None => self.handle.authenticate_publickey(user, key).await,
         };
-        result.map(|auth| auth.success()).map_err(|_| ())
+        result.map(|auth| self.finish_auth(auth)).map_err(|_| ())
     }
 
     #[cfg(windows)]
@@ -194,7 +284,7 @@ impl Link {
             .authenticate_publickey_with(user, key.clone(), None, &mut agent)
             .await
             .map_err(|_| ())?;
-        Ok(result.success())
+        Ok(self.finish_auth(result))
     }
 
     pub(super) async fn session(&self) -> Result<russh::Channel<client::Msg>, russh::Error> {
@@ -206,6 +296,8 @@ impl Link {
 mod agent_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod jump_tests;
 
 #[cfg(test)]
 mod tests {

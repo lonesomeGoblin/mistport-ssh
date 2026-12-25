@@ -5,7 +5,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use super::{
     CONFLICT, INCOMPATIBLE, Profile, ProfileStore, UNAVAILABLE, canonical_host, read_profiles,
-    unavailable, verified_profile,
+    trust::verify_login_route, unavailable,
 };
 
 // Use the positive range of ECMAScript Date. A missing row denotes "never".
@@ -58,12 +58,16 @@ pub(super) fn prepare_edit(tx: &Transaction<'_>, profile: &mut Profile) -> Resul
 }
 
 impl ProfileStore {
-    pub(crate) fn record_login(&mut self, profile: &Profile) -> Result<i64, String> {
+    pub(crate) fn record_login(
+        &mut self,
+        profile: &Profile,
+        jump: Option<&Profile>,
+    ) -> Result<i64, String> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
-        verified_profile(&tx, profile)?;
+        verify_login_route(&tx, profile, jump)?;
         let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| UNAVAILABLE)?;

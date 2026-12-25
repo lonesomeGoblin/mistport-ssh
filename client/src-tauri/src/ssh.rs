@@ -20,6 +20,14 @@ pub(crate) struct Request {
     request_id: String,
     host_id: String,
     profile_version: i64,
+    jump: Option<JumpRef>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct JumpRef {
+    host_id: String,
+    profile_version: i64,
 }
 
 #[derive(Serialize, Debug)]
@@ -36,6 +44,7 @@ fn failure(id: &str, code: &'static str) -> AppError {
         "changed" => (false, "登录前主机指纹已变更，已阻止认证，请重新核验"),
         "identity" => (true, "无法使用指定的本机私钥或用户证书"),
         "credential" => (true, "系统凭据不可用，请核对用户名或重新输入"),
+        "partial_save" => (false, "跳板机密码已保存，目标主机密码保存失败，终端已关闭"),
         "save" => (true, "凭据未能保存，终端已关闭"),
         "agent" => (true, "请检查系统 SSH Agent，并仅加载一个 Ed25519 身份"),
         "auth" => (true, "认证未通过，请核对用户名和登录方式"),
@@ -44,7 +53,6 @@ fn failure(id: &str, code: &'static str) -> AppError {
         "network" => (true, "无法连接，请检查地址、端口和网络"),
         "handshake" => (true, "SSH 握手失败，请检查服务和主机密钥类型"),
         "profile" => (false, "配置不可用或已变更，请重新加载主机库"),
-        "jump" => (false, "暂未接入跳板登录，未直连目标主机"),
         "cancelled" => (false, "已取消主机核验"),
         "busy" => (true, "请先完成当前主机核验"),
         "trust" => (false, "无法确认主机身份，信任记录未更新"),
@@ -69,6 +77,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 struct Decision {
+    finalizes: bool,
     id: String,
     accept: oneshot::Sender<()>,
 }
@@ -125,14 +134,9 @@ impl Checks {
         if !pending.decision.as_ref().is_some_and(|d| d.id == challenge) {
             return Err(invalid());
         }
-        pending
-            .decision
-            .take()
-            .ok_or_else(invalid)?
-            .accept
-            .send(())
-            .map_err(|_| invalid())?;
-        pending.accepted = true;
+        let decision = pending.decision.take().ok_or_else(invalid)?;
+        decision.accept.send(()).map_err(|_| invalid())?;
+        pending.accepted = decision.finalizes;
         Ok(())
     }
 }
@@ -149,7 +153,7 @@ impl Check<'_> {
         Ok(())
     }
 
-    fn challenge(&self) -> Result<(String, oneshot::Receiver<()>), AppError> {
+    fn challenge(&self, step: Step) -> Result<(String, oneshot::Receiver<()>), AppError> {
         let invalid = || failure(self.id, "invalid");
         let mut slot = self.owner.0.lock().map_err(|_| invalid())?;
         let pending = slot
@@ -161,6 +165,7 @@ impl Check<'_> {
         let (accept, rx) = oneshot::channel();
         let id = Uuid::new_v4().to_string();
         pending.decision = Some(Decision {
+            finalizes: step != Step::Via,
             id: id.clone(),
             accept,
         });
@@ -200,15 +205,80 @@ pub(crate) struct Prompt {
     previous: Option<HostKey>,
 }
 
-fn select_profile(profiles: Vec<Profile>, request: &Request) -> Result<Profile, AppError> {
-    let profile = profiles
-        .into_iter()
-        .find(|p| p.id == request.host_id && p.version == request.profile_version)
-        .ok_or_else(|| failure(&request.request_id, "profile"))?;
-    if !profile.jump.is_empty() {
-        return Err(failure(&request.request_id, "jump"));
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Direct,
+    Jump,
+    Via,
+}
+
+#[derive(Clone)]
+struct Route {
+    target: Profile,
+    jump: Option<Profile>,
+}
+
+struct Pins {
+    target: Option<HostKey>,
+    jump: Option<HostKey>,
+}
+
+impl Route {
+    fn select(profiles: &[Profile], request: &Request) -> Result<Self, AppError> {
+        let invalid = || failure(&request.request_id, "profile");
+        let lookup = |id: &str, version| {
+            profiles
+                .iter()
+                .find(|p| p.id == id && p.version == version)
+                .cloned()
+                .ok_or_else(invalid)
+        };
+        let target = lookup(&request.host_id, request.profile_version)?;
+        let jump = match &request.jump {
+            None if target.jump.is_empty() => None,
+            Some(reference) if !target.jump.is_empty() && target.jump == reference.host_id => {
+                let gate = lookup(&reference.host_id, reference.profile_version)?;
+                if !gate.jump.is_empty() {
+                    return Err(invalid());
+                }
+                Some(gate)
+            }
+            _ => return Err(invalid()),
+        };
+        Ok(Self { target, jump })
     }
-    Ok(profile)
+
+    async fn load(window: &WebviewWindow, request: &Request) -> Result<Self, AppError> {
+        let rows = access(window.clone(), |store| store.list())
+            .await
+            .map_err(|_| failure(&request.request_id, "profile"))?;
+        Self::select(&rows, request)
+    }
+
+    async fn keys(&self, window: &WebviewWindow, id: &str) -> Result<Pins, AppError> {
+        let route = self.clone();
+        access(window.clone(), move |store| {
+            let (target, jump) = match route.jump {
+                Some(gate) => store.route_keys(&route.target, &gate)?,
+                None => (store.trusted(&route.target)?, None),
+            };
+            Ok(Pins { target, jump })
+        })
+        .await
+        .map_err(|_| failure(id, "profile"))
+    }
+}
+
+fn connection_error(id: &str, err: transport::Failure) -> AppError {
+    failure(
+        id,
+        match err {
+            transport::Failure::Timeout => "timeout",
+            transport::Failure::Network => "network",
+            transport::Failure::Handshake => "handshake",
+            transport::Failure::Changed => "changed",
+        },
+    )
 }
 
 async fn verify(
@@ -218,36 +288,38 @@ async fn verify(
     events: Channel<Event>,
 ) -> Result<Option<(Profile, HostKey)>, AppError> {
     let id = check.id;
-    let rows = access(window.clone(), |store| store.list())
-        .await
-        .map_err(|_| failure(id, "profile"))?;
-    let profile = select_profile(rows, &request)?;
+    let route = Route::load(&window, &request).await?;
+    let pins = route.keys(&window, id).await?;
+    let (profile, previous, step) = match route.jump {
+        Some(gate) => (gate, pins.jump, Step::Jump),
+        None => (route.target, pins.target, Step::Direct),
+    };
     let port = profile.port.parse().map_err(|_| failure(id, "profile"))?;
     let key = transport::probe(&profile.host, port, Duration::from_secs(12))
         .await
-        .map_err(|err| {
-            failure(
-                id,
-                match err {
-                    transport::Failure::Timeout => "timeout",
-                    transport::Failure::Network => "network",
-                    transport::Failure::Handshake => "handshake",
-                    transport::Failure::Changed => "changed",
-                },
-            )
-        })?;
-    let snapshot = profile.clone();
-    let previous = access(window.clone(), move |store| store.trusted(&snapshot))
-        .await
-        .map_err(|_| failure(id, "profile"))?;
-    if previous.as_ref() == Some(&key) {
-        return Ok(None);
+        .map_err(|err| connection_error(id, err))?;
+    let accepted = confirm_key(check, &profile, &key, previous, step, &events).await?;
+    Ok(accepted.then_some((profile, key)))
+}
+
+async fn confirm_key(
+    check: &Check<'_>,
+    profile: &Profile,
+    key: &HostKey,
+    previous: Option<HostKey>,
+    step: Step,
+    events: &Channel<Event>,
+) -> Result<bool, AppError> {
+    let id = check.id;
+    if previous.as_ref() == Some(key) {
+        return Ok(false);
     }
+    let port = profile.port.parse().map_err(|_| failure(id, "profile"))?;
     let prompt = Prompt {
         host: profile.host.clone(),
         port,
-        role: "target",
-        via_jump: false,
+        role: if step == Step::Jump { "jump" } else { "target" },
+        via_jump: step == Step::Via,
         presented: key.clone(),
         previous,
     };
@@ -262,7 +334,7 @@ async fn verify(
             .map_err(|_| failure(id, "invalid"))?;
         return std::future::pending().await;
     }
-    let (challenge_id, answer) = check.challenge()?;
+    let (challenge_id, answer) = check.challenge(step)?;
     events
         .send(Event::Challenge {
             challenge_id: Some(challenge_id),
@@ -270,7 +342,7 @@ async fn verify(
         })
         .map_err(|_| failure(id, "invalid"))?;
     answer.await.map_err(|_| failure(id, "cancelled"))?;
-    Ok(Some((profile, key)))
+    Ok(true)
 }
 
 #[tauri::command]
@@ -331,7 +403,7 @@ mod tests {
         let (first, _cancel) = checks.start("a").unwrap();
         assert!(checks.start("b").is_err());
         assert!(checks.accept("a", "fake").is_err());
-        let (challenge, mut decision) = first.challenge().unwrap();
+        let (challenge, mut decision) = first.challenge(Step::Direct).unwrap();
         assert!(checks.accept("b", &challenge).is_err());
         assert!(checks.accept("a", "fake").is_err());
         assert!(decision.try_recv().is_err());
@@ -341,7 +413,7 @@ mod tests {
         assert!(checks.accept("a", &challenge).is_err());
         drop(first);
         let (second, mut cancelled) = checks.start("b").unwrap();
-        let (next, mut decision) = second.challenge().unwrap();
+        let (next, mut decision) = second.challenge(Step::Direct).unwrap();
         assert_ne!(next, challenge);
         assert!(checks.accept("b", &challenge).is_err());
         checks.cancel(None);
@@ -353,7 +425,7 @@ mod tests {
     fn accepted_decision_owns_slot_until_storage_finishes() {
         let checks = Checks::default();
         let (check, mut cancel) = checks.start("a").unwrap();
-        let (token, mut decision) = check.challenge().unwrap();
+        let (token, mut decision) = check.challenge(Step::Direct).unwrap();
         checks.accept("a", &token).unwrap();
         checks.cancel(None);
         assert!(matches!(
@@ -362,9 +434,22 @@ mod tests {
         ));
         decision.try_recv().unwrap();
         assert!(checks.start("b").is_err());
-        assert!(check.challenge().is_err());
+        assert!(check.challenge(Step::Direct).is_err());
         drop(check);
         assert!(checks.start("b").is_ok());
+    }
+    #[test]
+    fn accepting_target_through_jump_does_not_commit_login() {
+        let checks = Checks::default();
+        let (check, mut cancel) = checks.start("a").unwrap();
+        let (token, mut decision) = check.challenge(Step::Via).unwrap();
+        assert!(checks.accept("b", &token).is_err());
+        checks.accept("a", &token).unwrap();
+        decision.try_recv().unwrap();
+        assert!(checks.accept("a", &token).is_err());
+        checks.cancel(None);
+        cancel.try_recv().unwrap();
+        assert!(check.commit_login().is_err());
     }
     #[test]
     fn login_cancellation_and_commit_are_mutually_exclusive() {

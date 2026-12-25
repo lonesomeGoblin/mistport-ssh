@@ -109,6 +109,51 @@ describe('主机库异步确认', () => {
     expect(p.hosts.value[0].order).toBe(42)
   })
 
+  it('跳板改绑刷新依赖主机并拒绝旧路线回执，改名保留后端时间', async () => {
+    const target = { ...stored, id: 'b'.repeat(32), jump: stored.id, order: 52 }
+    const renamed = { ...stored, name: '新跳板', version: 2 }
+    const moved = { ...renamed, host: 'other.example.invalid', version: 3 }
+    const list = vi
+      .fn()
+      .mockReturnValueOnce([target, stored])
+      .mockReturnValueOnce([target, renamed])
+      .mockReturnValue([moved, { ...target, order: 0 }])
+    const p = inventory(list, vi.fn().mockResolvedValueOnce(renamed).mockResolvedValueOnce(moved))
+    const recent = () => p.hosts.value.find((h) => h.id === target.id)?.order
+    await p.save({ ...stored, name: renamed.name })
+    expect(recent()).toBe(52)
+    const delayed = p.trackLogin(target, renamed)
+    await p.save({ ...renamed, host: moved.host })
+    expect(recent()).toBe(0)
+    delayed(53)
+    expect(recent()).toBe(0)
+    p.trackLogin(target, moved)(55)
+    expect(recent()).toBe(55)
+    p.close()
+  })
+  it('保存跳板等待并发写入和刷新，不把其他窗口的新地址交给自动核验', async () => {
+    const target = { ...stored, id: 'b'.repeat(32), jump: stored.id }
+    const saved = { ...stored, version: 2 }
+    const newer = { ...saved, version: 3, host: 'changed.example.invalid' }
+    const list = vi.fn().mockReturnValueOnce([stored, target]).mockReturnValue([newer, target])
+    let release = () => {}
+    const delayed = new Promise<Host>((resolve) => {
+      release = () => resolve({ ...target, version: 2 })
+    })
+    const p = inventory(list, vi.fn().mockReturnValueOnce(delayed).mockResolvedValueOnce(saved))
+    const other = p.save(target)
+    const done = vi.fn()
+    const gate = p.save(stored).then(done)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(done).not.toHaveBeenCalled()
+    release()
+    await Promise.all([other, gate])
+    expect(done).toHaveBeenCalledWith(undefined)
+    expect(p.state.value).toBe('ready')
+    expect(list).toHaveBeenCalledTimes(2)
+    p.close()
+  })
+
   it('系统时钟回拨时按会话先后采纳时间，旧会话的较大时间仍会被忽略', () => {
     const p = inventory(() => [{ ...stored, order: 5000 }], vi.fn())
     const first = p.trackLogin(stored)

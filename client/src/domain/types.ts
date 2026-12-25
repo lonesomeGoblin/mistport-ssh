@@ -27,6 +27,7 @@ export interface Terminal {
   host: Host
   label: string
   ordinal: number
+  jumpSnapshot?: Host
   sessionId?: string
   stopped?: boolean
   exitCode?: number

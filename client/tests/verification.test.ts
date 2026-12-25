@@ -104,3 +104,24 @@ it('意外回包不能造成核验成功，错误不泄露外部文本', async (
   expect(await verifyHost(host, vi.fn()).done).toBe('主机核验结果无效')
   expect(await verifyHost(host, vi.fn()).done).toBe('主机核验失败，请稍后重试')
 })
+it('单跳首次核验只接受指定跳板的指纹', async () => {
+  const target = { ...host, id: 'b'.repeat(32), jump: host.id, host: 'target.example.invalid' }
+  const show = vi.fn()
+  vi.mocked(invoke).mockResolvedValue(undefined)
+  const check = verifyHost(target, show, host)
+  send(ready)
+  send({ ...challenge, prompt: { ...prompt, role: 'jump' } })
+  expect(show).toHaveBeenCalledWith({
+    challengeId: challenge.challengeId,
+    prompt: { ...prompt, role: 'jump' },
+  })
+  check.accept()
+  expect(await check.done).toBe('跳板机指纹已核验，尚未登录')
+  const invalid = verifyHost(target, show, host)
+  send(ready)
+  send(challenge)
+  expect(await invalid.done).toContain('无效')
+  expect(invalid.verified).toBe(false)
+  expect(show).toHaveBeenCalledTimes(1)
+  expect(() => verifyHost(target, show)).toThrow()
+})

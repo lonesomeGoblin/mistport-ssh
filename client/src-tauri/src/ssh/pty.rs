@@ -1,8 +1,9 @@
 //! One SSH transport per session and a distinct channel for each terminal.
 //! Output is acknowledged after rendering, so a hidden or slow webview
 //! cannot accumulate an unbounded queue of terminal data.
+use super::Route;
 use super::{AppError, failure, transport::Link, verified_app};
-use crate::{inventory::access, profiles::Profile};
+use crate::inventory::access;
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -27,7 +28,7 @@ const REQUEST: Duration = Duration::from_secs(12);
 type Write = ChannelWriteHalf<client::Msg>;
 
 struct Terminal {
-    pending_login: Option<Profile>,
+    pending_login: Option<Route>,
     input: Arc<Write>,
     output: Option<ChannelReadHalf>,
     ack: mpsc::Sender<u64>,
@@ -169,11 +170,7 @@ impl Sessions {
 
     // Only the initial PTY carries the validated login snapshot. A cancelled
     // or unclaimed address must not update the recent-connections list.
-    pub(super) fn pending_login(
-        &self,
-        address: &Address,
-        profile: Profile,
-    ) -> Result<(), AppError> {
+    pub(super) fn pending_login(&self, address: &Address, profile: Route) -> Result<(), AppError> {
         self.with(address, |terminal| {
             terminal.pending_login = Some(profile);
             Some(())
@@ -342,9 +339,11 @@ pub(crate) async fn pty_stream(
         if let Some(profile) = login {
             // Losing the history write must not tear down an authenticated
             // terminal. A null timestamp explicitly tells the UI to warn.
-            let login_ms = access(window, move |store| store.record_login(&profile))
-                .await
-                .ok();
+            let login_ms = access(window, move |store| {
+                store.record_login(&profile.target, profile.jump.as_ref())
+            })
+            .await
+            .ok();
             events.send(Data::Login { login_ms }).map_err(|_| ())?;
         }
         tokio::select! {

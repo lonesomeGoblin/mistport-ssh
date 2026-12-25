@@ -39,7 +39,15 @@ try {
   const { page, context, errors } = await isolated(browser, site.url)
   await page.goto(site.url)
   await page.getByText('未连接', { exact: true }).waitFor()
-  await page.getByText('开发版 · SSH 直连', { exact: true }).waitFor()
+  // The directory can contain both direct and forwarded sessions.
+  await page.getByText('开发版 · SSH', { exact: true }).waitFor()
+  assert.equal(
+    await page
+      .locator('.statusbar')
+      .getByText(/直连|单跳/)
+      .count(),
+    0,
+  )
   await page.getByText('0 个终端', { exact: true }).waitFor()
   assert.equal(await page.getByRole('main').getByRole('button', { name: /收藏/ }).count(), 0)
   await page.getByRole('button', { name: '＋ 新建连接' }).click()

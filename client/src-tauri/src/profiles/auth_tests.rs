@@ -22,10 +22,12 @@ fn v3(path: &TestDb) -> Vec<Profile> {
         .unwrap();
     leaf.jump = gate.id.clone();
     let leaf = store.save(leaf).unwrap();
-    store.remember(&leaf, &key("A")).unwrap();
     store.remember(&gate, &key("B")).unwrap();
-    store.record_login(&leaf).unwrap();
-    store.record_login(&gate).unwrap();
+    store
+        .remember_via(&leaf, &gate, &key("B"), &key("A"))
+        .unwrap();
+    store.record_login(&leaf, Some(&gate)).unwrap();
+    store.record_login(&gate, None).unwrap();
     store.list().unwrap()
 }
 
@@ -53,8 +55,10 @@ fn upgrade_preserves_order_jumps_trust_history_and_cascades() {
         99
     );
     assert!(store.list().unwrap() == expected);
-    assert_eq!(store.trusted(&expected[0]).unwrap(), Some(key("A")));
-    assert_eq!(store.trusted(&expected[1]).unwrap(), Some(key("B")));
+    assert_eq!(
+        store.route_keys(&expected[0], &expected[1]).unwrap(),
+        (Some(key("A")), Some(key("B")))
+    );
     drop(store);
     let mut store = path.open();
     assert!(store.list().unwrap() == expected);
@@ -64,7 +68,7 @@ fn upgrade_preserves_order_jumps_trust_history_and_cascades() {
     assert_eq!(leaf.order, 0);
     assert_eq!(leaf.jump, expected[1].id);
     assert_eq!(store.list().unwrap()[1].order, expected[1].order);
-    store.record_login(&leaf).unwrap();
+    store.record_login(&leaf, Some(&expected[1])).unwrap();
     assert!(
         store
             .db
@@ -142,7 +146,7 @@ fn changing_auth_invalidates_login_and_never_persists_file_references() {
     let mut store = path.open();
     let mut saved = store.save(draft("host")).unwrap();
     for auth in ["key", "cert", "password", "agent"] {
-        store.record_login(&saved).unwrap();
+        store.record_login(&saved, None).unwrap();
         let mut edit = saved.clone();
         edit.auth = auth.into();
         for private_key in [true, false] {

@@ -13,6 +13,7 @@ const props = defineProps<{
   loadState: LoadState
   persist: (input: Host) => Promise<Host | undefined>
   liveIds: string[]
+  jumpNames: ReadonlyMap<string, string>
   query: string
   visible: boolean
   fixture: boolean
@@ -41,7 +42,10 @@ const rows = computed(() =>
 )
 const selected = computed(() => rows.value.find((host) => host.id === pickedId.value))
 const jumpName = computed(
-  () => props.hosts.find((host) => host.id === selected.value?.jump)?.name ?? '',
+  () =>
+    props.jumpNames.get(selected.value?.id ?? '') ??
+    props.hosts.find((host) => host.id === selected.value?.jump)?.name ??
+    '',
 )
 const live = computed(() => new Set(props.liveIds))
 const connected = computed(() => props.hosts.filter((host) => live.value.has(host.id)))

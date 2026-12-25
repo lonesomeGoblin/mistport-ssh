@@ -49,7 +49,7 @@ pnpm --dir client exec tauri dev
 
 Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Direct connections support passwords, key files, SSH Agent and user certificates. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.
 
-普通桌面版选择「核对主机指纹」或「保存并核验指纹」、双击或按 Enter 会向已保存的直连地址发起真实 SSH 握手并断开。只在获准的测试主机上使用。首次使用需经独立可信渠道逐字核对完整 SHA256 指纹。确认后本机 SQLite 按地址和端口保存算法与指纹。密钥变化会阻止继续。当前支持 Ed25519，跳板配置不会绕过跳板直连。首次打开旧版主机库会事务性升级至 v4，旧版程序无法打开升级后的库。测试前请先退出应用，备份独立测试目录。如需回退，在另一目录使用备份和旧版程序。
+普通桌面版选择「核对主机指纹」或「保存并核验指纹」、双击或按 Enter 会向已保存的直连地址或跳板机发起真实 SSH 握手并断开。只在获准的测试主机上使用。首次使用需经独立可信渠道逐字核对完整 SHA256 指纹。确认后本机 SQLite 按地址和端口保存算法与指纹。密钥变化会阻止继续。当前支持 Ed25519，跳板配置不会绕过跳板直连。首次打开旧版主机库会事务性升级至 v4，旧版程序无法打开升级后的库。测试前请先退出应用，备份独立测试目录。如需回退，在另一目录使用备份和旧版程序。
 
 In the standard desktop build, double-clicking a host, pressing Enter or choosing **核对主机指纹** or **保存并核验指纹** starts a real SSH handshake and disconnects before login. Use only an authorized test server. Confirm the entire SHA256 fingerprint independently before accepting. The local database pins the Ed25519 identity by address and port. Changes are blocked. Jump profiles never fall back to a direct connection. Before opening an older database, close the app and back up the test directory. Opening upgrades v1 through v3 to schema v4 in a transaction. For rollback use a separate copy of the backup with the old build.
 
@@ -63,15 +63,29 @@ pnpm --dir client exec tauri dev --config src-tauri/tauri.fixture.conf.json
 `unconfig@7.5.0` 发布的声明文件引用未定义的 `Args[0]`。锁定补丁仅将该参数还原为实现所用的可选布尔值。上游修正后重新验证并移除。The lockfile pins a declaration-only fix for the optional boolean parameter of `load(force = false)`. Runtime code is unchanged.
 
 
-## 直连测试 · Direct SSH testing
+## 登录测试 · SSH login tests
 
 仅在授权的隔离 Windows 测试环境操作。核验后可退出，或确认登录并在新的连接上再次校验密钥。密码模式默认查找匹配的 Windows 凭据，选择「打开凭据窗口」可跳过已有记录。仅在原生窗口输入临时测试密码。主动勾选保存且认证和首个终端均成功后，才向 Windows 凭据管理器写入通用凭据。名称以 `MistportSSH:password:v1:` 开头，按开发模式、配置、登录目标和已核验指纹隔离。当前 Windows 用户下的其他程序可能读取该项。Agent 模式要求本机 OpenSSH Agent 支持会话绑定，且仅有一个 Ed25519 身份。不开启转发。
 
-首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。测试使用临时回环 SSH 服务与内存凭据替身，未验证系统凭据窗口、真实凭据读写或系统 Agent。跳板登录暂不可用。
+首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。测试使用临时回环 SSH 服务与内存凭据替身，未验证系统凭据窗口、真实凭据读写或系统 Agent。
+
+### 通过一台跳板机连接
+
+1. 在连接中心新建并保存可直连的测试跳板机，例如 `gate.example.invalid`。确认管理员已允许它向目标地址和端口转发 TCP。
+2. 新建目标主机，例如 `target.example.invalid`。在「高级 → 跳板机」选择刚保存的连接，点击「保存并核验指纹」。先独立核对跳板机的完整指纹。
+3. 核对两端的用户名、端口和认证方式，点击「通过跳板机登录」。首次访问目标时，还要独立核对目标指纹。任一端指纹变更都应停止并联系管理员。
+4. 连接成功后，状态栏显示「SSH 单跳」。只有目标主机打开终端并更新最近登录时间。若转发失败，请检查跳板机的解析和转发权限。客户端不会尝试直连目标。
 
 Use an authorized, isolated Windows test environment. After verification, exit or confirm login. The fresh connection checks the pinned key again. **打开凭据窗口** bypasses an existing password record. Enter temporary test passwords only in the native prompt. Saving requires explicit consent, authentication and a working terminal. Generic Windows credentials use the prefix `MistportSSH:password:v1:` and are scoped to the build mode, profile, login destination and verified fingerprint. Other programs running as the same Windows user may read them. OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled.
 
-When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Tests use a loopback SSH server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified. Jump login is unavailable.
+When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Tests use a loopback SSH server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+
+### Connect through one jump host
+
+1. Save a directly reachable test gateway such as `gate.example.invalid`. Ask its administrator to confirm that TCP forwarding to the destination and port is allowed.
+2. Create a destination such as `target.example.invalid`. Select the gateway under **高级 → 跳板机** (Advanced → Jump host). Choose **保存并核验指纹** (Save and verify). Independently verify the gateway fingerprint first.
+3. Check both usernames, ports and sign-in methods. Choose **通过跳板机登录** (Sign in via jump host). Verify the destination fingerprint independently on first use. Stop and contact the administrator if either fingerprint changes.
+4. The status bar shows **SSH 单跳**. Only the destination gets a terminal and a last-login timestamp. If forwarding fails, check name resolution and forwarding permissions on the gateway. The client never retries the destination directly.
 
 
 原生缓冲区编解码测试仅在内存中处理随机合成值。隔离 Agent 测试用内存通道和回环服务器验证会话绑定、拒绝分支和单身份签名。均不访问现有凭据、系统 Agent 或用户密钥。

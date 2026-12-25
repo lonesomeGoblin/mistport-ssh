@@ -5,6 +5,8 @@ use std::path::PathBuf;
 mod auth_tests;
 #[path = "history_tests.rs"]
 mod history_tests;
+#[path = "route_tests.rs"]
+mod route_tests;
 #[path = "trust_tests.rs"]
 mod trust_tests;
 

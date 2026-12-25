@@ -4,14 +4,22 @@ import { authentication } from '../directory/hosts'
 import type { Host } from '../../domain/types'
 import type { Address } from '../../domain/liveSessions'
 import { loginHost } from '../../gateways/login'
+import type { Challenge } from '../../gateways/verification'
+import TrustDialog from './TrustDialog.vue'
 import { closePty } from '../../gateways/pty'
 
-const props = defineProps<{ host: Host }>()
+const props = defineProps<{ host: Host; jump?: Host }>()
 const emit = defineEmits<{ close: []; connected: [address: Address]; toast: [message: string] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const pending = shallowRef(false)
 const stopping = shallowRef(false)
 const message = shallowRef('')
+const challenge = shallowRef<Challenge>()
+function accept() {
+  if (stopping.value || !challenge.value?.challengeId) return
+  challenge.value = undefined
+  current?.accept()
+}
 let current: ReturnType<typeof loginHost> | undefined
 let mounted = true
 function cancel() {
@@ -19,6 +27,7 @@ function cancel() {
     emit('close')
     return
   }
+  challenge.value = undefined
   stopping.value = true
   current.cancel()
 }
@@ -26,7 +35,18 @@ async function submit(manual: boolean) {
   if (pending.value || message.value) return
   pending.value = true
   try {
-    current = loginHost(props.host, manual)
+    current = loginHost(
+      props.host,
+      manual,
+      props.jump
+        ? {
+            jump: props.jump,
+            show(result) {
+              if (mounted && !stopping.value) challenge.value = result
+            },
+          }
+        : undefined,
+    )
     const outcome = await current.done
     current = undefined
     if ('address' in outcome) {
@@ -42,6 +62,7 @@ async function submit(manual: boolean) {
     if (mounted) message.value = '无法建立登录会话，请重试。'
     else emit('toast', '无法确认会话已关闭')
   } finally {
+    challenge.value = undefined
     pending.value = false
   }
 }
@@ -53,19 +74,26 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
+  <TrustDialog v-if="challenge" :prompt="challenge.prompt" @accept="accept" @cancel="cancel" />
   <dialog ref="dialog" aria-labelledby="login-title" @keydown.stop @cancel.prevent="cancel">
-    <h2 id="login-title">{{ message ? '登录未完成' : pending ? '正在连接' : '主机指纹已核验' }}</h2>
+    <h2 id="login-title">
+      {{
+        message ? '登录未完成' : pending ? '正在连接' : jump ? '跳板机指纹已核验' : '主机指纹已核验'
+      }}
+    </h2>
     <dl>
-      <dt>目标主机</dt>
-      <dd>
-        <code
-          >{{ host.user }}@{{ host.host.includes(':') ? '[' + host.host + ']' : host.host }}:{{
-            host.port
-          }}</code
-        >
-      </dd>
-      <dt>认证方式</dt>
-      <dd>{{ authentication[host.auth] }}</dd>
+      <template v-for="endpoint in jump ? [jump, host] : [host]" :key="endpoint.id">
+        <dt>{{ endpoint.id === host.id ? '目标主机' : '跳板机' }}</dt>
+        <dd>
+          <code
+            >{{ endpoint.user }}@{{
+              endpoint.host.includes(':') ? '[' + endpoint.host + ']' : endpoint.host
+            }}:{{ endpoint.port }}</code
+          >
+        </dd>
+        <dt>认证方式</dt>
+        <dd>{{ authentication[endpoint.auth] }}</dd>
+      </template>
     </dl>
     <p v-if="message" role="alert">{{ message }}</p>
     <p v-else-if="pending" role="status">
@@ -74,6 +102,10 @@ onBeforeUnmount(() => {
           ? '正在取消。如文件或凭据窗口仍打开，请将它关闭。'
           : '正在核对服务器身份并请求终端。'
       }}
+    </p>
+    <p v-else-if="jump">
+      登录跳板机后，将通过它核验目标主机指纹。核验通过后才会登录目标主机。两端分别认证，不转发
+      Agent，失败时不会直连。
     </p>
     <p v-else-if="host.auth === 'agent'">
       使用系统 SSH Agent 中唯一的 Ed25519 身份登录。不会转发 Agent。
@@ -98,7 +130,7 @@ onBeforeUnmount(() => {
       </button>
       <template v-if="!pending && !message">
         <button
-          v-if="host.auth === 'password'"
+          v-if="host.auth === 'password' || jump?.auth === 'password'"
           type="button"
           class="modal-btn"
           @click="submit(true)"
@@ -106,7 +138,13 @@ onBeforeUnmount(() => {
           打开凭据窗口
         </button>
         <button type="button" class="modal-btn primary" @click="submit(false)">
-          {{ host.auth === 'key' || host.auth === 'cert' ? '选择文件并登录' : '登录并打开终端' }}
+          {{
+            jump
+              ? '通过跳板机登录'
+              : host.auth === 'key' || host.auth === 'cert'
+                ? '选择文件并登录'
+                : '登录并打开终端'
+          }}
         </button>
       </template>
     </footer>

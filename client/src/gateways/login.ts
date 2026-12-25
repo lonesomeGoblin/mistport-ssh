@@ -1,14 +1,17 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import { isAuthMethod, type Host } from '../domain/types'
+import type { Host } from '../domain/types'
+import { parseChallenge, routeRequest, type Challenge } from './verification'
 import { isAddress, type Address, closePty } from './pty'
 
 const errors = new Map([
+  ['network', '无法连接，请检查网络和跳板机的转发权限。'],
   ['timeout', '登录超时，未建立会话'],
   ['identity', '无法使用私钥或用户证书。请检查本机文件、私钥口令、证书有效期和匹配关系。'],
   ['agent', '系统 SSH Agent 不可用。请确认已启动、支持会话绑定且只加载了一个 Ed25519 身份。'],
   ['changed', '登录前主机指纹已变更，已阻止认证。请通过可信渠道重新核验。'],
   ['auth', '认证未通过。请核对用户名、登录方式和服务器授权。'],
   ['credential', '系统凭据不可用。请确认系统窗口中的用户名与配置一致。'],
+  ['partial_save', '跳板机密码已保存，目标主机密码保存失败，终端已关闭。'],
   ['save', '凭据未能保存，终端已关闭。'],
   ['terminal', '服务器没有确认终端或 Shell 请求。'],
   ['profile', '主机配置已变更，请重新打开客户端再试。'],
@@ -19,18 +22,17 @@ const errors = new Map([
 
 type Outcome = { address: Address } | { message: string }
 
-export function loginHost(host: Host, manual: boolean) {
-  if (
-    !isTauri() ||
-    !host.id ||
-    host.jump ||
-    !isAuthMethod(host.auth) ||
-    host.key ||
-    host.cert ||
-    (manual && host.auth !== 'password')
-  )
+export function loginHost(
+  host: Host,
+  manual: boolean,
+  via?: { jump: Host; show: (challenge: Challenge) => void },
+) {
+  if (!isTauri() || (manual && host.auth !== 'password' && via?.jump.auth !== 'password'))
     throw new Error('无法登录')
-  const requestId = crypto.randomUUID()
+  const request = routeRequest(host, via?.jump)
+  const { requestId } = request
+  let challenge: Challenge | undefined
+  let answered = false
   let cancelled = false
   let ready = false
   let finished = false
@@ -46,59 +48,82 @@ export function loginHost(host: Host, manual: boolean) {
     cancelled = true
     if (ready) sendCancel()
   }
+  function accept() {
+    if (finished || cancelled || answered || !challenge?.challengeId || challenge.prompt.previous)
+      return
+    answered = true
+    void invoke('ssh_accept', { requestId, challengeId: challenge.challengeId }).catch(() => {
+      invalid = true
+      cancel()
+    })
+  }
   const events = new Channel<unknown>((event) => {
     if (finished) return
-    if (
-      ready ||
-      !event ||
-      typeof event !== 'object' ||
-      !('type' in event) ||
-      event.type !== 'ready'
-    ) {
-      invalid = true
+    if (!ready) {
       ready = true
-      cancel()
-      return
+      if (cancelled) {
+        sendCancel()
+        return
+      }
+      if (
+        event &&
+        typeof event === 'object' &&
+        'type' in event &&
+        event.type === 'ready' &&
+        Object.keys(event).length === 1
+      )
+        return
+    } else if (cancelled) return
+    else if (via && !challenge) {
+      try {
+        challenge = parseChallenge(event, host, 'via')
+        via.show(challenge)
+        return
+      } catch {
+        // Invalid or unrenderable identity prompts must fail closed.
+      }
     }
-    ready = true
-    if (cancelled) sendCancel()
+    invalid = true
+    cancel()
   })
   async function run(): Promise<Outcome> {
     try {
       const address = await invoke<unknown>('ssh_login', {
-        request: { requestId, hostId: host.id, profileVersion: host.version },
+        request,
         manual,
         events,
       })
       if (!isAddress(address)) return { message: '终端标识无效' }
-      if (cancelled || !ready) {
+      if (!ready || (challenge && !answered)) invalid = true
+      if (cancelled || invalid) {
         try {
           await closePty(address)
         } catch {
           return { message: '无法确认迟到的会话已关闭，请检查连接状态' }
         }
-        return { message: invalid || !ready ? '登录响应无效' : '连接已关闭' }
+        return { message: invalid ? '登录响应无效' : '连接已关闭' }
       }
       return { address }
     } catch (error) {
-      if (invalid) return { message: '登录响应无效' }
-      if (cancelFailed) return { message: '取消请求未确认，请检查连接状态' }
-      if (cancelled) return { message: '' }
-      if (
+      const code =
         error &&
         typeof error === 'object' &&
         'requestId' in error &&
         error.requestId === requestId &&
         'code' in error &&
         typeof error.code === 'string'
-      ) {
-        if (error.code === 'cancelled') return { message: '' }
-        return { message: errors.get(error.code) ?? '未能建立登录会话' }
-      }
+          ? error.code
+          : undefined
+      // Once the backend commits the login, cancellation cannot undo a vault write.
+      if (code === 'partial_save') return { message: errors.get(code) ?? '凭据仅部分保存' }
+      if (invalid) return { message: '登录响应无效' }
+      if (cancelFailed) return { message: '取消请求未确认，请检查连接状态' }
+      if (cancelled || code === 'cancelled') return { message: '' }
+      if (code) return { message: errors.get(code) ?? '未能建立登录会话' }
       return { message: '登录失败，请检查连接状态' }
     } finally {
       finished = true
     }
   }
-  return { cancel, done: run() }
+  return { accept, cancel, done: run() }
 }

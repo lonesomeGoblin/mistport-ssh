@@ -1,10 +1,36 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import type { Host } from '../domain/types'
+import { isAuthMethod, type Host } from '../domain/types'
 import { parseTrustPrompt, type TrustPrompt } from '../features/trust/trust'
 
 export type Challenge = { challengeId: string | null; prompt: TrustPrompt }
 
-export function parseChallenge(event: unknown, host: Host): Challenge {
+export function routeRequest(host: Host, jump?: Host) {
+  const reference = (profile: Host) => {
+    if (
+      !profile.id ||
+      !Number.isSafeInteger(profile.version) ||
+      profile.version < 1 ||
+      !isAuthMethod(profile.auth) ||
+      profile.key ||
+      profile.cert
+    )
+      throw new Error('无效的连接配置')
+    return { hostId: profile.id, profileVersion: profile.version }
+  }
+  if (jump ? jump.id !== host.jump || jump.id === host.id || jump.jump : host.jump)
+    throw new Error('跳板配置无效')
+  return {
+    requestId: crypto.randomUUID(),
+    ...reference(host),
+    ...(jump ? { jump: reference(jump) } : {}),
+  }
+}
+
+export function parseChallenge(
+  event: unknown,
+  host: Host,
+  step: 'direct' | 'jump' | 'via' = 'direct',
+): Challenge {
   if (
     !event ||
     typeof event !== 'object' ||
@@ -18,9 +44,9 @@ export function parseChallenge(event: unknown, host: Host): Challenge {
   const prompt = parseTrustPrompt(event.prompt)
   const { challengeId } = event
   if (
-    prompt.role !== 'target' ||
-    prompt.viaJump ||
-    host.jump ||
+    prompt.role !== (step === 'jump' ? 'jump' : 'target') ||
+    prompt.viaJump !== (step === 'via') ||
+    Boolean(host.jump) !== (step === 'via') ||
     prompt.host !== host.host ||
     String(prompt.port) !== host.port
   )
@@ -44,13 +70,12 @@ const messages = new Map([
   ['profile', '配置不可用或已变更，请重新打开客户端再试'],
   ['busy', '请先完成当前主机核验'],
   ['trust', '信任记录未更新，请重新核对主机身份'],
-  ['jump', '暂未接入跳板登录，未直连目标主机'],
 ])
 
-export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
+export function verifyHost(host: Host, show: (challenge: Challenge) => void, jump?: Host) {
   if (!isTauri() || !host.id || host.version < 1) throw new Error('需要桌面主机库')
-  const requestId = crypto.randomUUID()
-  const request = { requestId, hostId: host.id, profileVersion: host.version }
+  const request = routeRequest(host, jump)
+  const { requestId } = request
   let verified = false
   let answered = false
   let closed = false
@@ -89,7 +114,7 @@ export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
     if (closed || answered) return
     try {
       if (challenge) throw new Error('重复核验请求')
-      challenge = parseChallenge(event, host)
+      challenge = parseChallenge(event, jump ?? host, jump ? 'jump' : 'direct')
       show(challenge)
     } catch {
       failure = '主机核验信息无效，未保存信任记录'
@@ -111,7 +136,7 @@ export function verifyHost(host: Host, show: (challenge: Challenge) => void) {
       if (closed) return failure
       if (!registered || (challenge && !answered)) return '主机核验结果无效'
       verified = true
-      return '主机指纹已核验，尚未登录'
+      return jump ? '跳板机指纹已核验，尚未登录' : '主机指纹已核验，尚未登录'
     } catch (error) {
       if (closed) return failure
       if (

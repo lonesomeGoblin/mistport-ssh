@@ -70,6 +70,9 @@ it('换钥阻止认证，只有本请求的错误码可以控制提示', async (
     send(ready)
     return task.done
   }
+  expect(await run((requestId) => ({ requestId, code: 'partial_save' }))).toEqual({
+    message: '跳板机密码已保存，目标主机密码保存失败，终端已关闭。',
+  })
   expect(
     await run((requestId) => ({ requestId, code: 'changed', safeMessage: 'unexpected' })),
   ).toEqual({ message: '登录前主机指纹已变更，已阻止认证。请通过可信渠道重新核验。' })
@@ -95,4 +98,102 @@ it('私钥与用户证书模式仅提交配置标识和版本，拒绝透传路�
     })
   }
   expect(invoke).toHaveBeenCalledTimes(2)
+})
+const jump = { ...profile, id: 'c'.repeat(32), host: 'jump.example.invalid', version: 3 }
+const target = { ...profile, jump: jump.id }
+const prompt = {
+  role: 'target',
+  host: target.host,
+  port: 22,
+  viaJump: true,
+  algorithm: 'ssh-ed25519',
+  fingerprint: 'SHA256:RqtpV1PW2INxdZ4st0k4Pyx0NjnIDlVwnrR1PaZNBNU',
+  previous: null,
+}
+const challenge = { type: 'challenge', challengeId: crypto.randomUUID(), prompt }
+it('单跳只传两端版本，接受目标后仍能取消并回收迟到终端', async () => {
+  const show = vi.fn()
+  vi.mocked(invoke).mockResolvedValueOnce(address).mockResolvedValue(undefined)
+  const task = loginHost(target, true, { jump, show })
+  expect(invoke).toHaveBeenCalledWith('ssh_login', {
+    request: {
+      requestId: expect.any(String),
+      hostId: target.id,
+      profileVersion: target.version,
+      jump: { hostId: jump.id, profileVersion: jump.version },
+    },
+    manual: true,
+    events: expect.anything(),
+  })
+  send(ready)
+  send(challenge)
+  expect(show).toHaveBeenCalledWith({ challengeId: challenge.challengeId, prompt })
+  task.accept()
+  task.accept()
+  task.cancel()
+  expect(await task.done).toEqual({ message: '连接已关闭' })
+  expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual([
+    'ssh_login',
+    'ssh_accept',
+    'ssh_cancel',
+    'pty_close',
+  ])
+})
+it('跳板错误、嵌套或多余时不发起登录', () => {
+  const show = vi.fn()
+  for (const gate of [
+    { ...jump, id: target.id },
+    { ...jump, jump: profile.id },
+    { ...jump, version: 0 },
+  ]) {
+    expect(() => loginHost(target, false, { jump: gate, show })).toThrow()
+  }
+  expect(() => loginHost(profile, false, { jump, show })).toThrow()
+  expect(invoke).not.toHaveBeenCalled()
+})
+it('登录时拒绝直连提示、跳板提示、重复挑战和未确认的目标', async () => {
+  for (const messages of [
+    [{ ...challenge, prompt: { ...prompt, viaJump: false } }],
+    [{ ...challenge, prompt: { ...prompt, host: jump.host, role: 'jump', viaJump: false } }],
+    [challenge, challenge],
+    [challenge],
+  ]) {
+    vi.mocked(invoke).mockResolvedValueOnce(address).mockResolvedValue(undefined)
+    const task = loginHost(target, false, { jump, show: vi.fn() })
+    send(ready)
+    messages.forEach(send)
+    expect(await task.done).toEqual({ message: '登录响应无效' })
+    expect(invoke).toHaveBeenLastCalledWith('pty_close', { address })
+  }
+})
+it('目标换钥只展示变化并允许取消，不能确认', async () => {
+  const show = vi.fn()
+  vi.mocked(invoke).mockRejectedValueOnce(new Error()).mockResolvedValue(undefined)
+  const task = loginHost(target, false, { jump, show })
+  send(ready)
+  const previous = {
+    algorithm: prompt.algorithm,
+    fingerprint: 'SHA256:EgTlCiwzi8pL3T0ZXQxeID4y39F1nIYBAvxsiCQ87HE',
+  }
+  send({ ...challenge, prompt: { ...prompt, previous }, challengeId: null })
+  expect(show).toHaveBeenCalledTimes(1)
+  task.accept()
+  task.cancel()
+  expect(await task.done).toEqual({ message: '' })
+  expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(['ssh_login', 'ssh_cancel'])
+})
+it('取消太晚时仍报告已发生的部分保存', async () => {
+  vi.mocked(invoke)
+    .mockImplementationOnce((_command, args) => {
+      const request = args && 'request' in args ? args.request : undefined
+      if (!request || typeof request !== 'object' || !('requestId' in request)) throw new Error()
+      return Promise.reject({ requestId: request.requestId, code: 'partial_save' })
+    })
+    .mockResolvedValue(undefined)
+  const task = loginHost(target, true, { jump, show: vi.fn() })
+  send(ready)
+  task.cancel()
+  expect(await task.done).toEqual({
+    message: '跳板机密码已保存，目标主机密码保存失败，终端已关闭。',
+  })
 })

@@ -60,6 +60,19 @@ it('在线期间保留已连接的目标，更新收藏但不把其他窗口的�
   expect(r.visibleHost(renamed)).toBe(renamed)
 })
 
+it('同一会话的所有终端保留实际跳板快照，断开后释放在线路径', async () => {
+  const r = create()
+  const gate = { ...other }
+  const target = { ...host, jump: gate.id }
+  r.enter(target, a, undefined, gate)
+  gate.name = '已修改'
+  expect(r.jumpNames.value.get(target.id)).toBe(other.name)
+  await r.add()
+  r.close(a.terminalId)
+  expect(r.jumpNames.value.get(target.id)).toBe(other.name)
+  r.disconnect(target.id)
+  expect(r.jumpNames.value.has(target.id)).toBe(false)
+})
 function opened() {
   const sessions = create()
   sessions.enter(host, a)

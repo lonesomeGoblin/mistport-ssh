@@ -16,7 +16,7 @@ const saveErrors = new Set([
 ])
 
 export function useProfiles(
-  gateway: Pick<Gateway, 'initialHosts' | 'save'>,
+  gateway: Pick<Gateway, 'initialHosts' | 'save'> & { fixture?: boolean },
   notify: (message: string) => void,
 ) {
   const hosts = shallowRef<Host[]>([])
@@ -24,8 +24,14 @@ export function useProfiles(
   const writes = new Set<string>()
   let active = true
   let refreshPending = false
+  const waiters = new Set<() => void>()
+  function finishRefresh() {
+    for (const resume of waiters) resume()
+    waiters.clear()
+  }
   onScopeDispose(() => {
     active = false
+    finishRefresh()
   })
 
   async function load() {
@@ -62,11 +68,18 @@ export function useProfiles(
       return
     }
     writes.add(input.id)
+    let saved: Host | undefined
     try {
-      const saved = await gateway.save(input)
+      const result = await gateway.save(input)
       if (!active) return
-      replace(saved)
-      return saved
+      saved = result
+      replace(result)
+      // A gateway edit can atomically invalidate several dependent timestamps.
+      // Read the store's result so equivalent address spellings retain history.
+      if (!gateway.fixture && hosts.value.some((host) => host.jump === result.id)) {
+        refreshPending = true
+        state.value = 'loading'
+      }
     } catch (error) {
       if (!active) return
       if (error === '配置已变更，请重新加载后再试') {
@@ -84,8 +97,20 @@ export function useProfiles(
       if (active && refreshPending && !writes.size) {
         refreshPending = false
         await load()
+        finishRefresh()
+      } else if (active && refreshPending && saved) {
+        // The last writer does the refresh. Only successful saves can lead
+        // to an automatic connection and must wait for that snapshot.
+        await new Promise<void>((resolve) => waiters.add(resolve))
       }
     }
+    if (!active || !saved) return
+    const current = hosts.value.find((host) => host.id === saved.id)
+    if (current?.version !== saved.version) {
+      notify('保存后配置再次变更，请重新核对连接')
+      return
+    }
+    return saved
   }
 
   function markUsed(id: string) {
@@ -95,13 +120,19 @@ export function useProfiles(
 
   // Session order, not the wall clock, decides which receipt is current.
   const latest = new Map<string, symbol>()
-  function trackLogin({ id, version }: Host) {
+  function trackLogin({ id, version, jump }: Host, gatewaySnapshot?: Host) {
     const ticket = Symbol()
     latest.set(id, ticket)
     return (time: number) => {
       if (!active || latest.get(id) !== ticket) return
       latest.delete(id)
       const current = hosts.value.find((item) => item.id === id)
+      if (
+        jump &&
+        (gatewaySnapshot?.id !== jump ||
+          hosts.value.find((h) => h.id === jump)?.version !== gatewaySnapshot.version)
+      )
+        return
       if (current?.version === version) replace({ ...current, order: time, used: '' })
     }
   }

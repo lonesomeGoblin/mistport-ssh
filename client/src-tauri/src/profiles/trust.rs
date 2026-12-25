@@ -1,8 +1,8 @@
 use std::net::IpAddr;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-use super::{Profile, ProfileStore, unavailable, verified_profile};
+use super::{INVALID_JUMP, Profile, ProfileStore, unavailable, verified_profile};
 
 pub(super) const CREATE_HOST_KEYS: &str = "
     CREATE TABLE host_keys (
@@ -75,21 +75,40 @@ pub(super) fn check_table(db: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(PartialEq, Eq)]
 struct Endpoint {
     host: String,
     port: u16,
 }
 
 impl Endpoint {
-    fn verified(db: &Connection, profile: &Profile) -> Result<Self, String> {
-        let saved = verified_profile(db, profile)?;
+    fn verified(
+        tx: &Transaction<'_>,
+        profile: &Profile,
+        expected_jump: &str,
+    ) -> Result<Self, String> {
+        let saved = verified_profile(tx, profile)?;
+        if saved.jump != expected_jump {
+            return Err(INVALID_JUMP.into());
+        }
         Ok(Self {
             host: canonical_host(&saved.host),
             port: saved.port.parse().map_err(|_| INVALID)?,
         })
     }
 
-    fn lookup(&self, db: &Connection) -> Result<Option<HostKey>, String> {
+    fn via(tx: &Transaction<'_>, target: &Profile, jump: &Profile) -> Result<(Self, Self), String> {
+        // Both snapshots must match the same database state. A saved gateway
+        // always has a nonempty id and must itself be a direct connection.
+        let gateway = Self::verified(tx, jump, "")?;
+        let destination = Self::verified(tx, target, &jump.id)?;
+        if destination == gateway {
+            return Err(INVALID_JUMP.into());
+        }
+        Ok((destination, gateway))
+    }
+
+    fn lookup(&self, db: &Transaction<'_>) -> Result<Option<HostKey>, String> {
         let key = db
             .query_row(
                 "SELECT algorithm, fingerprint FROM host_keys WHERE host=?1 AND port=?2",
@@ -108,12 +127,42 @@ impl Endpoint {
         }
         Ok(key)
     }
+
+    // Another window may have trusted this endpoint during confirmation.
+    // Serialize the recheck and insert, and never replace an existing key.
+    fn remember(&self, tx: &Transaction<'_>, key: &HostKey) -> Result<(), String> {
+        match self.lookup(tx)? {
+            Some(old) if old != *key => return Err(CHANGED.into()),
+            Some(_) => (),
+            None => {
+                tx.execute(
+                    "INSERT INTO host_keys(host,port,algorithm,fingerprint) VALUES(?1,?2,?3,?4)",
+                    params![self.host, self.port, key.algorithm, key.fingerprint],
+                )
+                .map_err(unavailable)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn verify_login_route(
+    tx: &Transaction<'_>,
+    profile: &Profile,
+    jump: Option<&Profile>,
+) -> Result<(), String> {
+    if let Some(jump) = jump {
+        Endpoint::via(tx, profile, jump)?;
+    } else {
+        Endpoint::verified(tx, profile, "")?;
+    }
+    Ok(())
 }
 
 impl ProfileStore {
     pub(crate) fn trusted(&self, profile: &Profile) -> Result<Option<HostKey>, String> {
         let tx = self.db.unchecked_transaction().map_err(unavailable)?;
-        let endpoint = Endpoint::verified(&tx, profile)?;
+        let endpoint = Endpoint::verified(&tx, profile, "")?;
         let key = endpoint.lookup(&tx)?;
         tx.commit().map_err(unavailable)?;
         Ok(key)
@@ -121,24 +170,47 @@ impl ProfileStore {
 
     pub(crate) fn remember(&mut self, profile: &Profile, key: &HostKey) -> Result<(), String> {
         key.check()?;
-        // Another window may have trusted this endpoint during confirmation.
-        // Serialize the recheck and insert, and never replace an existing key.
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
-        let endpoint = Endpoint::verified(&tx, profile)?;
-        match endpoint.lookup(&tx)? {
-            Some(old) if old != *key => return Err(CHANGED.into()),
+        let endpoint = Endpoint::verified(&tx, profile, "")?;
+        endpoint.remember(&tx, key)?;
+        tx.commit().map_err(unavailable)
+    }
+
+    pub(crate) fn route_keys(
+        &self,
+        target: &Profile,
+        jump: &Profile,
+    ) -> Result<(Option<HostKey>, Option<HostKey>), String> {
+        let tx = self.db.unchecked_transaction().map_err(unavailable)?;
+        let (destination, gateway) = Endpoint::via(&tx, target, jump)?;
+        let keys = (destination.lookup(&tx)?, gateway.lookup(&tx)?);
+        tx.commit().map_err(unavailable)?;
+        Ok(keys)
+    }
+
+    pub(crate) fn remember_via(
+        &mut self,
+        target: &Profile,
+        jump: &Profile,
+        jump_key: &HostKey,
+        key: &HostKey,
+    ) -> Result<(), String> {
+        jump_key.check()?;
+        key.check()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let (destination, gateway) = Endpoint::via(&tx, target, jump)?;
+        match gateway.lookup(&tx)? {
+            None => return Err("请先核验跳板主机指纹".into()),
+            Some(saved) if saved != *jump_key => return Err(CHANGED.into()),
             Some(_) => (),
-            None => {
-                tx.execute(
-                    "INSERT INTO host_keys(host,port,algorithm,fingerprint) VALUES(?1,?2,?3,?4)",
-                    params![endpoint.host, endpoint.port, key.algorithm, key.fingerprint],
-                )
-                .map_err(unavailable)?;
-            }
         }
+        destination.remember(&tx, key)?;
         tx.commit().map_err(unavailable)
     }
 }

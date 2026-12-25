@@ -14,6 +14,12 @@ export function useLiveSessions(
   const liveIds = computed(() => [
     ...new Set(tabs.value.filter((t) => !t.stopped).map((t) => t.host.id)),
   ])
+  const jumpNames = computed(() => {
+    const names = new Map<string, string>()
+    for (const tab of tabs.value)
+      if (!tab.stopped && tab.jumpSnapshot) names.set(tab.host.id, tab.jumpSnapshot.name)
+    return names
+  })
   // A refresh in another window may rename or retarget an online profile.
   // Keep its original revision for optimistic writes until disconnect.
   function visibleHost(saved: Host) {
@@ -32,12 +38,25 @@ export function useLiveSessions(
     tabs.value = tabs.value.map((t) => (t.id === id ? { ...t, stopped: true, exitCode } : t))
   }
 
-  function append(host: Host, address: Address, select: boolean, onLogin?: (time: number) => void) {
+  function append(
+    host: Host,
+    address: Address,
+    select: boolean,
+    onLogin?: (time: number) => void,
+    jump?: Host,
+  ) {
     const { sessionId, terminalId: id } = address
     const ordinal = (ordinals.get(host.id) ?? 0) + 1
     ordinals.set(host.id, ordinal)
     const label = ordinal === 1 ? host.name : host.name + ' · ' + ordinal
-    const tab = { id, sessionId, host: { ...host }, label, ordinal }
+    const tab = {
+      id,
+      sessionId,
+      host: { ...host },
+      jumpSnapshot: jump ? { ...jump } : undefined,
+      label,
+      ordinal,
+    }
     channels.set(
       id,
       createPty({ ...address }, write, (code) => stopped(id, code), notify, onLogin),
@@ -49,7 +68,7 @@ export function useLiveSessions(
   function discard(address: Address) {
     void closePty(address).catch(() => notify('无法确认新终端已关闭'))
   }
-  function enter(host: Host, address: Address, onLogin?: (time: number) => void) {
+  function enter(host: Host, address: Address, onLogin?: (time: number) => void, jump?: Host) {
     if (
       !isAddress(address) ||
       tabs.value.some((t) => t.id === address.terminalId || t.sessionId === address.sessionId)
@@ -59,7 +78,7 @@ export function useLiveSessions(
       discard(address)
       throw new Error('主机会话不可用或已存在')
     }
-    append(host, address, true, onLogin)
+    append(host, address, true, onLogin, jump)
   }
 
   function activate(id: string) {
@@ -86,7 +105,7 @@ export function useLiveSessions(
       const address = await openPty(sessionId)
       if (tabs.value.some((t) => t.id === address.terminalId)) throw new Error('终端标识重复')
       if (channels.get(source.id) !== origin) return discard(address)
-      append(source.host, address, activeId.value === source.id)
+      append(source.host, address, activeId.value === source.id, undefined, source.jumpSnapshot)
     } catch {
       if (channels.get(source.id) === origin) notify('无法新建终端')
     } finally {
@@ -128,6 +147,7 @@ export function useLiveSessions(
     active,
     liveIds,
     visibleHost,
+    jumpNames,
     enter,
     resume,
     activate,

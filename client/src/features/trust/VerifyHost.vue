@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
 import type { Host } from '../../domain/types'
 import type { Challenge, verifyHost } from '../../gateways/verification'
 import TrustDialog from './TrustDialog.vue'
 
-const props = defineProps<{ host: Host; verify: typeof verifyHost }>()
+const props = defineProps<{ host: Host; jump?: Host; verify: typeof verifyHost }>()
+const endpoint = computed(() => props.jump ?? props.host)
 const emit = defineEmits<{ verified: []; finish: [message?: string] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('progress')
 const challenge = shallowRef<Challenge>()
@@ -24,11 +25,15 @@ function cancel() {
 onMounted(async () => {
   dialog.value?.showModal()
   try {
-    current = props.verify(props.host, (result) => {
-      if (!active) return
-      dialog.value?.close()
-      challenge.value = result
-    })
+    current = props.verify(
+      props.host,
+      (result) => {
+        if (!active) return
+        dialog.value?.close()
+        challenge.value = result
+      },
+      props.jump,
+    )
     const message = await current.done
     if (!active) return
     if (current.verified) emit('verified')
@@ -59,8 +64,12 @@ onBeforeUnmount(() => {
     @cancel.prevent="cancel"
     @keydown.stop
   >
-    <h2 id="verification-heading">正在核验目标主机身份</h2>
-    <code>{{ host.host.includes(':') ? '[' + host.host + ']' : host.host }}:{{ host.port }}</code>
+    <h2 id="verification-heading">正在核验{{ jump ? '跳板机' : '目标主机' }}身份</h2>
+    <code
+      >{{ endpoint.host.includes(':') ? '[' + endpoint.host + ']' : endpoint.host }}:{{
+        endpoint.port
+      }}</code
+    >
     <p>仅核对 SSH 主机指纹，不发送登录信息。</p>
     <button autofocus type="button" class="modal-btn" @click="cancel">取消核验</button>
   </dialog>

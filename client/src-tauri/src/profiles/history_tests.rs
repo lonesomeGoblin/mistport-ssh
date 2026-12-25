@@ -32,7 +32,7 @@ fn migrate_v2_preserves_profile_and_fingerprint_without_inventing_login() {
     );
     assert!(db.list().unwrap() == [profile.clone()]);
     assert_eq!(db.trusted(&profile).unwrap(), Some(key("A")));
-    let ms = db.record_login(&profile).unwrap();
+    let ms = db.record_login(&profile, None).unwrap();
     drop(db);
     let db = path.open();
     let saved = db.list().unwrap().pop().unwrap();
@@ -80,7 +80,7 @@ fn reject_altered_or_damaged_history_before_serving_profiles() {
         let path = TestDb::new();
         let mut db = path.open();
         let p = db.save(draft("test")).unwrap();
-        db.record_login(&p).unwrap();
+        db.record_login(&p, None).unwrap();
         db.db.execute_batch(damage).unwrap();
         drop(db);
         assert_eq!(
@@ -106,10 +106,10 @@ fn concurrent_login_does_not_invalidate_trust_or_let_an_edit_forge_history() {
         .unwrap()
     };
     let start = now();
-    let ms = second.record_login(&first).unwrap();
+    let ms = second.record_login(&first, None).unwrap();
     assert!((start..=now()).contains(&ms));
     db.remember(&first, &key("A")).unwrap();
-    let again = db.record_login(&first).unwrap();
+    let again = db.record_login(&first, None).unwrap();
     assert_eq!(second.trusted(&first).unwrap(), Some(key("A")));
 
     let mut edit = first.clone();
@@ -123,7 +123,10 @@ fn concurrent_login_does_not_invalidate_trust_or_let_an_edit_forge_history() {
     assert_eq!(saved.order, again);
     assert_eq!(saved.version, first.version + 1);
     assert!(saved.used.is_empty());
-    assert_eq!(db.record_login(&first).err().as_deref(), Some(CONFLICT));
+    assert_eq!(
+        db.record_login(&first, None).err().as_deref(),
+        Some(CONFLICT)
+    );
     assert_eq!(db.trusted(&first).err().as_deref(), Some(CONFLICT));
     assert!(path.open().list().unwrap() == [saved]);
 }
@@ -144,7 +147,10 @@ fn stale_missing_or_forged_bindings_cannot_record_login() {
             "auth" => other.auth = "password".into(),
             _ => other.jump = "1".repeat(32),
         }
-        assert_eq!(db.record_login(&other).err().as_deref(), Some(CONFLICT));
+        assert_eq!(
+            db.record_login(&other, None).err().as_deref(),
+            Some(CONFLICT)
+        );
     }
     assert!(db.list().unwrap() == [profile]);
 }
@@ -156,9 +162,9 @@ fn rebinding_clears_only_the_affected_route() {
     let mut gate = db.save(draft("gate")).unwrap();
     let mut target = db.save(draft("target")).unwrap();
     let other = db.save(draft("unrelated")).unwrap();
-    let other_time = db.record_login(&other).unwrap();
+    let other_time = db.record_login(&other, None).unwrap();
     for field in ["host", "port", "user", "auth", "jump"] {
-        db.record_login(&target).unwrap();
+        db.record_login(&target, None).unwrap();
         match field {
             "host" => target.host = "other.invalid".into(),
             "port" => target.port = "2022".into(),
@@ -170,8 +176,8 @@ fn rebinding_clears_only_the_affected_route() {
         assert_eq!(target.order, 0);
         assert_eq!(path.open().list().unwrap()[1].order, 0);
     }
-    let target_time = db.record_login(&target).unwrap();
-    db.record_login(&gate).unwrap();
+    let target_time = db.record_login(&target, Some(&gate)).unwrap();
+    db.record_login(&gate, None).unwrap();
     gate.favorite = true;
     gate = db.save(gate).unwrap();
     assert_eq!(db.list().unwrap()[1].order, target_time);
@@ -190,7 +196,7 @@ fn failed_rebind_rolls_back_the_history_deletion() {
     let path = TestDb::new();
     let mut db = path.open();
     let mut p = db.save(draft("host")).unwrap();
-    let recorded = db.record_login(&p).unwrap();
+    let recorded = db.record_login(&p, None).unwrap();
     db.db.execute_batch("CREATE TEMP TRIGGER abort_edit BEFORE UPDATE ON profiles BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
     p.user = "different".into();
     assert!(db.save(p).is_err());
@@ -211,7 +217,7 @@ fn racing_metadata_edit_and_login_commit_in_one_order_only() {
     let (login, saved) = std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
             barrier.wait();
-            recorder.record_login(&snapshot)
+            recorder.record_login(&snapshot, None)
         });
         barrier.wait();
         let saved = editor.save(edit).unwrap();
@@ -240,10 +246,10 @@ fn concurrent_successes_and_trust_recheck_share_a_configuration_version() {
     let (one, two) = std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
             barrier.wait();
-            first.record_login(&profile).unwrap()
+            first.record_login(&profile, None).unwrap()
         });
         barrier.wait();
-        let other = second.record_login(&profile).unwrap();
+        let other = second.record_login(&profile, None).unwrap();
         (worker.join().unwrap(), other)
     });
     let saved = path.open().list().unwrap().pop().unwrap();

@@ -39,19 +39,21 @@ const pending = shallowRef(0)
 const aiHidden = shallowRef(innerWidth < 950)
 const theme = shallowRef('冷夜极光')
 const folder = shallowRef<string>()
-const verifying = shallowRef<Host>()
-const login = shallowRef<Host>()
+type Route = { host: Host; jump?: Host }
+const verifying = shallowRef<Route>()
+const login = shallowRef<Route>()
 const unlocked = computed(() => !modal.value && !settings.value && !verifying.value && !login.value)
 function verified() {
   login.value = verifying.value
   verifying.value = undefined
 }
 function connected(address: Address) {
-  const host = login.value
+  const route = login.value
   login.value = undefined
-  if (!host) return
+  if (!route) return
+  const { host, jump } = route
   try {
-    live.enter(host, address, trackLogin(host))
+    live.enter(host, address, trackLogin(host, jump), jump)
     home.value = false
   } catch {
     toast('无法接管终端，请重新连接')
@@ -92,15 +94,17 @@ function openSettings() {
 }
 async function enter(id: string) {
   const host = hosts.value.find((h) => h.id === id)
-  if (!host || verifying.value) return
+  if (!host || verifying.value || login.value) return
   if (!sample) {
     if (live.resume(host.id)) {
       home.value = false
       return
     }
     if (state.value !== 'ready') return toast('请等待主机库加载完成')
-    if (host.jump) return toast('暂未接入跳板登录，未直连目标主机')
-    verifying.value = host
+    const jump = profiles.value.find((profile) => profile.id === host.jump)
+    if (host.jump && (!jump || jump.jump || jump.id === host.id))
+      return toast('跳板配置不可用，请核对连接路径')
+    verifying.value = jump ? { host, jump } : { host }
     return
   }
   try {
@@ -198,6 +202,7 @@ onUnmounted(() => {
       ref="directory"
       :hosts
       :live-ids="liveIds"
+      :jump-names="live.jumpNames.value"
       :query
       :visible="home && unlocked"
       :fixture
@@ -213,6 +218,7 @@ onUnmounted(() => {
     />
     <StatusBar
       :home
+      :via-jump="!!active?.jumpSnapshot"
       :stopped="active?.stopped"
       :count="tabs.length"
       :connections="liveIds.length"
@@ -229,14 +235,14 @@ onUnmounted(() => {
   />
   <VerifyHost
     v-if="verifying && gateway.verify"
-    :host="verifying"
+    v-bind="verifying"
     :verify="gateway.verify"
     @finish="finishVerification"
     @verified="verified"
   />
   <LoginDialog
     v-if="login"
-    :host="login"
+    v-bind="login"
     @close="login = undefined"
     @connected="connected"
     @toast="toast"

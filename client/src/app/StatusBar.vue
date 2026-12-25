@@ -2,6 +2,7 @@
 defineProps<{
   home: boolean
   stopped?: boolean
+  viaJump: boolean
   connections: number
   count: number
   theme: string
@@ -33,7 +34,13 @@ const fixture = import.meta.env.MODE === 'fixture'
         <path d="m9 12 2 2 4-4" />
       </svg>
       <span class="status-text">{{
-        fixture ? '模拟环境 · 不连接真实主机' : '开发版 · SSH 直连'
+        fixture
+          ? '模拟环境 · 不连接真实主机'
+          : home
+            ? '开发版 · SSH'
+            : viaJump
+              ? '开发版 · SSH 单跳'
+              : '开发版 · SSH 直连'
       }}</span>
       <span class="sep"></span
       ><svg
