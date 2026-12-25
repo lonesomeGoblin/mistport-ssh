@@ -4,6 +4,26 @@ import type { Host, Terminal } from './types'
 
 export { isAddress, type Address } from '../gateways/pty'
 
+const identityFields: (keyof Host)[] = ['id', 'host', 'port', 'user', 'jump', 'auth', 'key', 'cert']
+function sameIdentity(a: Host, b: Host) {
+  return identityFields.every((field) => a[field] === b[field])
+}
+
+// A read-only tab may outlive edits to either saved endpoint. Never let its
+// reconnect button silently select a different destination or gateway.
+export function matchesRoute(tab: Terminal, host?: Host, jump?: Host) {
+  if (!host || !sameIdentity(tab.host, host)) return false
+  if (!host.jump) return !tab.jumpSnapshot && !jump
+  return (
+    !!jump &&
+    !!tab.jumpSnapshot &&
+    jump.id === host.jump &&
+    !jump.jump &&
+    sameIdentity(tab.jumpSnapshot, jump)
+  )
+}
+
+export type Recovery = { kind: 'resume'; id: string } | { kind: 'review' } | { kind: 'reconnect' }
 export function useLiveSessions(
   write: (id: string, bytes: Uint8Array) => Promise<void>,
   notify: (message: string) => void,
@@ -11,6 +31,15 @@ export function useLiveSessions(
   const tabs = shallowRef<Terminal[]>([])
   const activeId = shallowRef<string>()
   const active = computed(() => tabs.value.find((tab) => tab.id === activeId.value))
+  const recovery = computed<Recovery | undefined>(() => {
+    const previous = active.value
+    if (!previous?.stopped) return
+    const peer = tabs.value.find((tab) => !tab.stopped && tab.host.id === previous.host.id)
+    if (!peer) return { kind: 'reconnect' }
+    return matchesRoute(previous, peer.host, peer.jumpSnapshot)
+      ? { kind: 'resume', id: peer.id }
+      : { kind: 'review' }
+  })
   const liveIds = computed(() => [
     ...new Set(tabs.value.filter((t) => !t.stopped).map((t) => t.host.id)),
   ])
@@ -25,8 +54,7 @@ export function useLiveSessions(
   function visibleHost(saved: Host) {
     const current = tabs.value.find((tab) => !tab.stopped && tab.host.id === saved.id)?.host
     if (!current) return saved
-    const fields: (keyof Host)[] = ['name', 'host', 'port', 'user', 'jump', 'auth', 'key', 'cert']
-    return fields.some((field) => current[field] !== saved[field]) ? current : saved
+    return current.name === saved.name && sameIdentity(current, saved) ? saved : current
   }
   const channels = new Map<string, ReturnType<typeof createPty>>()
   const ordinals = new Map<string, number>()
@@ -78,6 +106,8 @@ export function useLiveSessions(
       discard(address)
       throw new Error('主机会话不可用或已存在')
     }
+    // Read-only history does not belong to the new SSH session.
+    ordinals.delete(host.id)
     append(host, address, true, onLogin, jump)
   }
 
@@ -148,6 +178,7 @@ export function useLiveSessions(
     liveIds,
     visibleHost,
     jumpNames,
+    recovery,
     enter,
     resume,
     activate,

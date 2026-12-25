@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
 import LoginDialog from '../features/trust/LoginDialog.vue'
-import { useLiveSessions, type Address } from '../domain/liveSessions'
+import { matchesRoute, useLiveSessions, type Address } from '../domain/liveSessions'
 import type { Host } from '../domain/types'
 import VerifyHost from '../features/trust/VerifyHost.vue'
 import type { Gateway } from '../gateways/desktop'
@@ -92,6 +92,19 @@ function openSettings() {
   queue.value = false
   settings.value = true
 }
+function reconnect() {
+  const tab = active.value
+  if (sample || home.value || !unlocked.value || !tab?.stopped) return
+  const action = live.recovery.value
+  if (!action) return
+  if (action.kind === 'resume') return live.activate(action.id)
+  const host = profiles.value.find((item) => item.id === tab.host.id)
+  const jump = host?.jump ? profiles.value.find((item) => item.id === host.jump) : undefined
+  goHome()
+  if (action.kind === 'review' || !matchesRoute(tab, host, jump))
+    return toast('连接路径或账号已变更，请在连接中心重新核对')
+  void enter(tab.host.id)
+}
 async function enter(id: string) {
   const host = hosts.value.find((h) => h.id === id)
   if (!host || verifying.value || login.value) return
@@ -174,6 +187,7 @@ onUnmounted(() => {
       v-if="active"
       ref="desk"
       :tabs
+      :recovery="live.recovery.value?.kind"
       :active
       :fixture
       :visible="!home"
@@ -186,6 +200,7 @@ onUnmounted(() => {
       @input="live.input"
       @resize="live.resize"
       @add="registry.add"
+      @reconnect="reconnect"
       @toast="toast"
       @queue="queue = $event"
       @pending="pending = $event"

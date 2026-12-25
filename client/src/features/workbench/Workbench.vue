@@ -8,6 +8,7 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
+import type { Recovery } from '../../domain/liveSessions'
 import type { Terminal } from '../../domain/types'
 import MpTabs from '../../ui/MpTabs.vue'
 import FileTree from '../files/FileTree.vue'
@@ -27,17 +28,20 @@ import TerminalSurface from './TerminalSurface.vue'
 const LiveTerminal = defineAsyncComponent(() => import('./LiveTerminal.vue'))
 import { fixtureTerminal } from './fixtureTerminal'
 
-const { tabs, active, visible, aiHidden, queueOpen, fixture, downloadDirectory } = defineProps<{
-  tabs: Terminal[]
-  active: Terminal
-  visible: boolean
-  aiHidden: boolean
-  queueOpen: boolean
-  fixture: boolean
-  downloadDirectory?: string
-}>()
+const { tabs, active, recovery, visible, aiHidden, queueOpen, fixture, downloadDirectory } =
+  defineProps<{
+    tabs: Terminal[]
+    active: Terminal
+    recovery?: Recovery['kind']
+    visible: boolean
+    aiHidden: boolean
+    queueOpen: boolean
+    fixture: boolean
+    downloadDirectory?: string
+  }>()
 const emit = defineEmits<{
   add: []
+  reconnect: []
   close: [id: string]
   activate: [id: string]
   toast: [message: string]
@@ -58,6 +62,11 @@ const tree = useTemplateRef<HTMLElement>('tree')
 const notify = (message: string) => emit('toast', message)
 const { dimensions, change } = useColumns(workspace, () => aiHidden, notify)
 const demo = import.meta.env.MODE === 'fixture' && fixture
+const recoveryActions = {
+  resume: { label: '切回在线终端', hint: '切换到此主机的在线终端' },
+  reconnect: { label: '重新连接', hint: '重新核验并登录，旧终端保持只读，不重放输入' },
+  review: { label: '核对配置', hint: '在线会话与原连接不同，请在连接中心核对' },
+}
 const stripTabs = computed(() =>
   tabs.map((tab) => (tab.stopped ? { ...tab, label: '已退出 · ' + tab.label } : tab)),
 )
@@ -307,9 +316,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
           </MpTabs>
           <span class="hostbar-latency" v-if="system">{{ system.latency }}</span>
         </div>
-        <span v-else-if="active.stopped" class="exit-state" role="status">
-          已退出<span v-if="active.exitCode !== undefined"> · 退出码 {{ active.exitCode }}</span>
-        </span>
+        <div v-else-if="active.stopped && recovery" class="exit-state">
+          <span role="status">{{
+            active.exitCode === undefined ? '连接已断开' : '已退出 · 退出码 ' + active.exitCode
+          }}</span>
+          <button
+            type="button"
+            class="ghost-btn"
+            :data-tooltip="recoveryActions[recovery].hint"
+            @click="emit('reconnect')"
+          >
+            {{ recoveryActions[recovery].label }}
+          </button>
+        </div>
       </div>
       <div class="views">
         <TerminalSurface
@@ -414,7 +433,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
   grid-template-columns: minmax(0, 1fr);
   padding-inline: 10px;
 }
+.exit-state button {
+  color: var(--accent);
+  font-size: 12px;
+  border: 1px solid var(--glass-border);
+  padding-inline: 9px;
+}
 .exit-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: none;
   color: var(--amber);
   white-space: nowrap;

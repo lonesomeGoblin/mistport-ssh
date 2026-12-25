@@ -10,4 +10,5 @@
 - 首个终端接管后在本机记录最近登录时间，主机库事务迁移至 v3。The first terminal attachment records the latest login locally. The inventory migrates to schema v3 in a transaction.
 - 主机库 v4 增加 OpenSSH Ed25519 私钥与用户证书登录。Inventory v4 adds OpenSSH Ed25519 key and user certificate login.
 - 单跳登录分别核验跳板机和目标主机，转发失败后不会直连。Single-hop login verifies the gateway and destination separately. Failed forwarding never triggers a direct connection.
+- 连接中断后可从只读终端重新核验并登录，输入不会重放。Reconnect from a read-only terminal without replaying input.
 - 尚无可用安装包或自动更新。Installers and automatic updates are unavailable.

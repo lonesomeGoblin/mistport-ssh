@@ -8,6 +8,14 @@ Select **+** beside the current terminal tab. The new name ends in **· 2**, whi
 
 Closing the active tab selects the neighbor on the right, or the left if there is no right neighbor. You cannot close the last tab directly. **断开连接** (Disconnect) ends all tabs of the active host. In directory details it acts on the selected host. You can search and copy output, but cannot run remote commands.
 
+## Reconnect in the desktop development build
+
+These steps require a desktop session on an authorized test host. If the connection drops or the remote shell exits, the original terminal keeps its output read-only. The host bar shows the exit code when available.
+
+- Select **重新连接** (Reconnect), check the host and sign-in method, and confirm login. Single-hop connections still verify both hosts. After cancelling, return to the workbench from the directory to review earlier output.
+- A successful login opens a fresh terminal. The client does not replay unconfirmed input or restore the original process. Check the remote result before retrying any action.
+- Choose **切回在线终端** (Switch to live terminal) if another terminal for that host is online. Review the profile in the directory if the address, port, account, sign-in method or jump host changed.
+
 ## Navigate and edit files
 
 - Use the arrow to expand a folder. Click its name to open **文件** (Files). Breadcrumbs and the parent button take you back. In narrow windows, use the central list when the tree is hidden.

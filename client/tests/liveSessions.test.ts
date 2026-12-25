@@ -1,6 +1,6 @@
 import { effectScope } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { useLiveSessions, isAddress } from '../src/domain/liveSessions'
+import { useLiveSessions, isAddress, matchesRoute } from '../src/domain/liveSessions'
 import { emptyHost } from '../src/features/directory/hosts'
 
 const ipc = vi.hoisted(() =>
@@ -73,6 +73,82 @@ it('同一会话的所有终端保留实际跳板快照，断开后释放在线�
   r.disconnect(target.id)
   expect(r.jumpNames.value.has(target.id)).toBe(false)
 })
+it('只允许原目标和原跳板重新核验，修改收藏或名称不改变连接身份', () => {
+  const r = create()
+  const target = { ...host, jump: other.id }
+  r.enter(target, a, undefined, other)
+  r.disconnect(host.id)
+  const stopped = r.active.value
+  if (!stopped) throw new Error('未保留历史')
+  expect(
+    matchesRoute(stopped, { ...target, favorite: true }, { ...other, name: 'renamed', version: 5 }),
+  ).toBe(true)
+  expect(matchesRoute(stopped, target)).toBe(false)
+  expect(matchesRoute(stopped, { ...target, jump: '' })).toBe(false)
+  for (const change of [
+    { host: 'changed.invalid' },
+    { user: 'changed' },
+    { port: '2201' },
+    { auth: 'agent' },
+  ] as const) {
+    expect(matchesRoute(stopped, { ...target, ...change }, other)).toBe(false)
+    expect(matchesRoute(stopped, target, { ...other, ...change })).toBe(false)
+  }
+  expect(matchesRoute(stopped, target, { ...other, id: host.id })).toBe(false)
+  expect(matchesRoute(stopped, undefined, other)).toBe(false)
+})
+
+it('网络中断不会自动建立新会话，手动重连后不重发队列或接收旧输出', async () => {
+  const lost = deferred<number | null>()
+  ipc.mockReturnValueOnce(lost.promise)
+  const r = opened()
+  const old = stream()
+  const pending = deferred()
+  ipc.mockReturnValueOnce(pending.promise)
+  r.input(a.terminalId, new Uint8Array([1]))
+  r.input(a.terminalId, new Uint8Array([2]))
+  lost.resolve(null)
+  await lost.promise
+  expect(r.liveIds.value).toEqual([])
+  expect(calls('pty_open')).toHaveLength(0)
+  expect(calls('pty_stream')).toHaveLength(1)
+  r.enter(host, b)
+  r.ready(b.terminalId)
+  pending.resolve()
+  await pending.promise
+  old(packet)
+  stream(1)(packet)
+  await Promise.resolve()
+  expect(r.tabs.value[0].stopped).toBe(true)
+  expect(calls('pty_write')).toEqual([{ address: a, bytes: [1] }])
+  expect(write).toHaveBeenCalledExactlyOnceWith(b.terminalId, new Uint8Array(packet.bytes))
+  expect(r.active.value?.ordinal).toBe(1)
+})
+
+it('同一配置改绑后已有在线会话时，旧标签只能引导核对，不能切到另一端', () => {
+  for (const change of ['target', 'jump', 'name']) {
+    const r = create()
+    const target = { ...host, jump: other.id }
+    r.enter(target, a, undefined, other)
+    r.disconnect(target.id)
+    r.enter(
+      change === 'target' ? { ...target, user: 'someone' } : target,
+      b,
+      undefined,
+      change === 'jump'
+        ? { ...other, host: 'another.example.invalid' }
+        : { ...other, name: 'renamed' },
+    )
+    r.activate(a.terminalId)
+    expect(r.recovery.value).toEqual(
+      change === 'name' ? { kind: 'resume', id: b.terminalId } : { kind: 'review' },
+    )
+    expect(r.active.value?.id).toBe(a.terminalId)
+    r.disconnect(target.id)
+    expect(r.recovery.value).toEqual({ kind: 'reconnect' })
+  }
+})
+
 function opened() {
   const sessions = create()
   sessions.enter(host, a)
