@@ -11,3 +11,9 @@ There is no supported release yet. Use synthetic data and isolated directories. 
 When **Report a vulnerability** is available under Security, privately submit the affected version, impact, a sanitized reproducer and any proposed fix. If unavailable, ask maintainers to enable private reporting without sharing technical details. Credential owners should revoke and rotate exposed credentials promptly.
 
 Maintainers assess impact privately, isolate affected workflows and coordinate disclosure after a verified fix. Test only systems you are authorized to use.
+
+## 依赖检查 · Dependency checks
+
+维护者向 `develop`、`main` 或 `release/*` 推送 Rust 清单、锁文件或审计脚本及工作流变更时，Windows 任务使用固定版本的 [cargo-audit](https://github.com/rustsec/rustsec/releases/tag/cargo-audit/v0.23.0) 检查完整锁文件。核对下载归档和程序的 SHA-256 后才执行。漏洞、警告、未解决的索引查询错误或扫描数量不符都会阻止检查通过。请在私有环境复核失败原因。检查只反映运行时已公开的公告和撤回状态。
+
+Owner pushes to `develop`, `main` and `release/*` trigger RustSec checks when the Rust manifest, lockfile or audit workflow and script change. The Windows job checks the SHA-256 digests of the pinned archive and executable before scanning the entire lockfile. Findings, warnings, unresolved index errors and incomplete package counts fail the check. Investigate privately. Results reflect published advisories and withdrawal status at scan time.

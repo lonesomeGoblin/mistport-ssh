@@ -1,0 +1,36 @@
+name: RustSec dependency audit
+
+on:
+  push:
+    branches: [main, develop, 'release/*']
+    paths:
+      - 'client/src-tauri/Cargo.toml'
+      - 'client/src-tauri/Cargo.lock'
+      - '.github/scripts/windows-rustsec.ps1'
+      - '.github/workflows/rustsec.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: >-
+      github.repository == 'lonesomeGoblin/mistport-ssh' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check out only the lockfile and audit script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /client/src-tauri/Cargo.lock
+            /.github/scripts/windows-rustsec.ps1
+
+      - name: Check all locked packages against RustSec and the crates.io index
+        shell: pwsh
+        run: ./.github/scripts/windows-rustsec.ps1
