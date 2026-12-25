@@ -212,7 +212,7 @@ impl Stream {
         if file.metadata()?.len() != p.bytes || p.bytes > size {
             return Err(Problem::Changed);
         }
-        local::capacity(&self.local.path, size - p.bytes)?;
+        local::capacity(&self.local, size - p.bytes)?;
         p.send(Status::Running, "核对下载进度")?;
         compare(session, &handle, file, p.bytes, Some(stage)).await?;
         while p.bytes < size {
@@ -230,7 +230,7 @@ impl Stream {
             return Err(Problem::Changed);
         }
         publishing(stage)?;
-        tokio::task::block_in_place(|| local::publish(file, &self.local.path))
+        tokio::task::block_in_place(|| local::publish(&self.local))
     }
 
     async fn create_partial(&mut self, session: &Sftp, path: &str) -> Result<SftpHandle, Problem> {

@@ -77,6 +77,10 @@ fn choose(hwnd: isize, direction: Direction) -> Result<String, Problem> {
 // Keep each directory open without delete sharing during path resolution.
 fn parent(path: &Path) -> Result<(&Path, Vec<File>), Problem> {
     let dir = path.parent().ok_or(Problem::Invalid)?;
+    Ok((dir, guard_directory(dir)?))
+}
+
+pub(super) fn guard_directory(dir: &Path) -> Result<Vec<File>, Problem> {
     let mut guards = Vec::new();
     for item in dir.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let handle = OpenOptions::new()
@@ -90,7 +94,7 @@ fn parent(path: &Path) -> Result<(&Path, Vec<File>), Problem> {
         }
         guards.push(handle);
     }
-    Ok((dir, guards))
+    Ok(guards)
 }
 
 fn vacant(path: &Path) -> Result<(), Problem> {
@@ -161,11 +165,23 @@ pub(super) fn open(name: &str, direction: Direction) -> Result<Selection, Proble
     Ok(Selection {
         file,
         path: path.to_owned(),
+        directory: None,
     })
 }
 
-pub(super) fn capacity(path: &Path, remaining: u64) -> Result<(), Problem> {
-    let (dir, _guards) = parent(path)?;
+// A suspended transfer may outlive the chosen directory. Revalidate it
+// under the ancestor locks on each resume and again before renaming.
+fn destination(selection: &Selection) -> Result<(&Path, Vec<File>), Problem> {
+    let Some(directory) = &selection.directory else {
+        return parent(&selection.path);
+    };
+    let dir = selection.path.parent().ok_or(Problem::Invalid)?;
+    Ok((dir, directory.lock(dir).map_err(|_| Problem::Directory)?))
+}
+
+pub(super) fn capacity(selection: &Selection, remaining: u64) -> Result<(), Problem> {
+    let (dir, _guards) = destination(selection)?;
+    let path = &selection.path;
     vacant(path)?;
     let wide: Vec<_> = dir.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0;
@@ -179,9 +195,11 @@ pub(super) fn capacity(path: &Path, remaining: u64) -> Result<(), Problem> {
     Ok(())
 }
 
-pub(super) fn publish(file: &File, path: &Path) -> Result<(), Problem> {
+pub(super) fn publish(selection: &Selection) -> Result<(), Problem> {
+    let file = &selection.file;
+    let path = &selection.path;
     file.sync_all()?;
-    let (_, _guards) = parent(path)?;
+    let (_, _guards) = destination(selection)?;
     vacant(path)?;
     let name: Vec<u16> = path.as_os_str().encode_wide().collect();
     let bytes = size_of_val(name.as_slice());
@@ -227,24 +245,21 @@ mod tests {
         let select = || open(dest.to_str().unwrap(), Direction::Download);
         let pending = select().unwrap();
         assert!(!dest.exists());
-        assert!(matches!(capacity(&dest, u64::MAX), Err(Problem::Space)));
+        assert!(matches!(capacity(&pending, u64::MAX), Err(Problem::Space)));
         drop(pending);
         assert_eq!(dir.read_dir().unwrap().count(), 0);
         let pending = select().unwrap();
         fs::write(&dest, b"existing").unwrap();
-        assert!(matches!(
-            publish(&pending.file, &dest),
-            Err(Problem::Exists)
-        ));
+        assert!(matches!(publish(&pending), Err(Problem::Exists)));
         assert!(matches!(select(), Err(Problem::Exists)));
         drop(pending);
         assert_eq!(fs::read(&dest).unwrap(), b"existing");
         fs::remove_file(&dest).unwrap();
         let pending = select().unwrap();
-        capacity(&dest, 3).unwrap();
+        capacity(&pending, 3).unwrap();
         use std::io::Write;
         (&pending.file).write_all(b"new").unwrap();
-        publish(&pending.file, &dest).unwrap();
+        publish(&pending).unwrap();
         drop(pending);
         let locked = open(dest.to_str().unwrap(), Direction::Upload).unwrap();
         assert!(fs::write(&dest, b"no").is_err());

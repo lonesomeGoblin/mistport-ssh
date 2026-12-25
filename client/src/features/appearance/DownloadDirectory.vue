@@ -1,35 +1,42 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
+import { downloadDirectory } from '../../gateways/transfer'
 
+const { fixture } = defineProps<{ fixture: boolean }>()
 const emit = defineEmits<{ directory: [name: string]; notify: [message: string] }>()
 const selected = shallowRef('')
 const busy = shallowRef(false)
-function choose(name: string) {
-  selected.value = name
-  emit('directory', name || 'Downloads')
-}
-async function pick() {
+async function preview() {
   if (!('showDirectoryPicker' in window) || typeof window.showDirectoryPicker !== 'function') {
     emit('notify', '当前环境无法选择目录')
     return
   }
+  const handle: unknown = await window.showDirectoryPicker({ mode: 'read' })
+  if (
+    !handle ||
+    typeof handle !== 'object' ||
+    !('name' in handle) ||
+    typeof handle.name !== 'string'
+  )
+    throw new Error('无法识别目录')
+  return handle.name
+}
+
+async function change(event: MouseEvent, action: 'choose' | 'reset') {
+  if (!event.isTrusted || busy.value) return
   busy.value = true
   try {
-    // This stage previews the selected name only. No write permission is requested.
-    const handle: unknown = await window.showDirectoryPicker({ mode: 'read' })
-    if (
-      !handle ||
-      typeof handle !== 'object' ||
-      !('name' in handle) ||
-      typeof handle.name !== 'string'
-    ) {
-      emit('notify', '无法识别目录')
-      return
-    }
-    choose(handle.name)
+    const name = fixture
+      ? action === 'reset'
+        ? ''
+        : await preview()
+      : await downloadDirectory(action)
+    if (name === undefined) return
+    selected.value = name
+    if (fixture) emit('directory', name || 'Downloads')
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError'))
-      emit('notify', '无法选择下载目录')
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    emit('notify', !fixture && error instanceof Error ? error.message : '无法选择下载目录')
   } finally {
     busy.value = false
   }
@@ -61,9 +68,11 @@ async function pick() {
         </svg>
       </span>
       <div class="dl-dir-info">
-        <div class="dl-dir-name" id="downloadDirName">{{ selected || 'Downloads' }}</div>
+        <div class="dl-dir-name" id="downloadDirName">
+          {{ selected || (fixture ? 'Downloads' : '每次选择') }}
+        </div>
         <div class="dl-dir-status" id="downloadDirStatus">
-          {{ selected ? '已选择目录' : '默认下载目录' }}
+          {{ selected ? '已选择目录' : fixture ? '默认下载目录' : '由系统对话框确认' }}
         </div>
       </div>
     </div>
@@ -72,7 +81,7 @@ async function pick() {
         class="download-dir-action primary"
         id="chooseDownloadDir"
         :disabled="busy"
-        @click="pick"
+        @click="change($event, 'choose')"
       >
         <svg
           class="ic"
@@ -95,7 +104,7 @@ async function pick() {
         class="download-dir-action"
         id="restoreDownloadDir"
         :disabled="!selected || busy"
-        @click="choose('')"
+        @click="change($event, 'reset')"
       >
         <svg
           class="ic"
@@ -114,6 +123,12 @@ async function pick() {
         <span class="download-dir-action-label">恢复默认目录</span>
       </button>
     </div>
-    <div class="dl-dir-note">当前版本仅预览目录名称，不会写入文件。</div>
+    <div class="dl-dir-note">
+      {{
+        fixture
+          ? '当前版本仅预览目录名称，不会写入文件。'
+          : '下载时仍需确认新文件名。更改目录只影响新任务，刷新或退出后恢复每次选择。'
+      }}
+    </div>
   </section>
 </template>

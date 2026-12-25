@@ -30,6 +30,7 @@ ssh-key = { version = "=0.7.1", default-features = false, features = ["ed25519",
 zeroize = "=1.9.2"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

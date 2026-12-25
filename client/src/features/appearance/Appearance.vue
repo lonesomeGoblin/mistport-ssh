@@ -410,6 +410,7 @@ onUnmounted(() => window.removeEventListener('keydown', escape, true))
         </div>
         <div class="settings-pane" data-settings-pane="downloads" :hidden="tab !== 'downloads'">
           <DownloadDirectory
+            :fixture
             @directory="emit('directory', $event)"
             @notify="emit('notify', $event)"
           />

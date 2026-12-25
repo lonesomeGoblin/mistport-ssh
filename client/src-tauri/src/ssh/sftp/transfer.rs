@@ -1,6 +1,14 @@
 //! Bounded, per-login transfers. IPC never accepts or returns a local path.
 #[cfg(windows)]
+mod directory;
+#[cfg(windows)]
+mod folder_dialog;
+#[cfg(windows)]
 mod local;
+#[cfg(windows)]
+use directory::Directory;
+#[cfg(not(windows))]
+use local::Directory;
 mod stream;
 #[cfg(all(test, windows))]
 mod tests;
@@ -94,6 +102,7 @@ enum Problem {
     Invalid,
     Busy,
     Duplicate,
+    Directory,
     Local,
     Space,
     Exists,
@@ -113,6 +122,7 @@ impl Problem {
             Self::Invalid => "请选择本机普通文件或有效的远端路径",
             Self::Busy => "任务正在处理，请稍后重试",
             Self::Duplicate => "该文件已在传输队列中",
+            Self::Directory => "请重新选择有效的下载目录",
             Self::Local => "本机文件不可用，请检查文件权限",
             Self::Space => "本机磁盘空间不足",
             Self::Exists => "目标文件已存在，为避免覆盖已停止传输",
@@ -132,6 +142,7 @@ impl Problem {
             Self::Invalid => "invalid",
             Self::Busy => "busy",
             Self::Duplicate => "duplicate",
+            Self::Directory => "directory",
             Self::Changed => "changed",
             Self::Disconnected => "unavailable",
             Self::Cancelled => "cancelled",
@@ -174,18 +185,33 @@ impl From<std::io::Error> for Problem {
 struct Selection {
     file: File,
     path: PathBuf,
+    #[cfg(windows)]
+    directory: Option<Directory>,
 }
 
 #[cfg(not(windows))]
 mod local {
     use super::*;
+    #[derive(Clone)]
+    pub(super) struct Directory;
+    impl Directory {
+        pub(super) fn choose(_: isize) -> Result<Self, Problem> {
+            Err(Problem::Directory)
+        }
+        pub(super) fn label(&self) -> Result<&str, Problem> {
+            Err(Problem::Directory)
+        }
+        pub(super) fn save(&self, _: isize) -> Result<Selection, Problem> {
+            Err(Problem::Directory)
+        }
+    }
     pub(super) fn select(_: isize, _: Direction) -> Result<Selection, Problem> {
         Err(Problem::Local)
     }
-    pub(super) fn capacity(_: &Path, _: u64) -> Result<(), Problem> {
+    pub(super) fn capacity(_: &Selection, _: u64) -> Result<(), Problem> {
         Err(Problem::Local)
     }
-    pub(super) fn publish(_: &File, _: &Path) -> Result<(), Problem> {
+    pub(super) fn publish(_: &Selection) -> Result<(), Problem> {
         Err(Problem::Local)
     }
 }
@@ -232,6 +258,7 @@ struct Entry {
 struct Queue {
     epoch: u64,
     choosing: bool,
+    directory: Option<Directory>,
     jobs: HashMap<String, Entry>,
 }
 
@@ -248,6 +275,7 @@ impl Transfers {
     pub(crate) fn clear(&self) {
         if let Ok(mut queue) = self.0.lock() {
             queue.epoch = queue.epoch.wrapping_add(1);
+            queue.directory = None;
             for (_, entry) in queue.jobs.drain() {
                 entry.stage.send_if_modified(|stage| {
                     // Navigation must never convert an explicit local-only
@@ -332,6 +360,53 @@ fn remote_path(direction: Direction, dir: &str, local: &Path) -> Result<String, 
     Ok(path)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DirectoryAction {
+    Choose,
+    Reset,
+}
+
+#[tauri::command]
+pub(crate) async fn download_directory(
+    window: WebviewWindow,
+    action: DirectoryAction,
+) -> Result<Option<String>, &'static str> {
+    let app = verified_app(&window).map_err(|_| "unavailable")?;
+    let queue = app.state::<Transfers>().inner().clone();
+    #[cfg(windows)]
+    let hwnd = window.hwnd().map_err(|_| "unavailable")?.0 as isize;
+    #[cfg(not(windows))]
+    let hwnd = 0;
+    let epoch = {
+        let mut state = queue.0.lock().map_err(|_| "busy")?;
+        if state.choosing {
+            return Err("busy");
+        }
+        if matches!(action, DirectoryAction::Reset) {
+            state.directory = None;
+            return Ok(None);
+        }
+        state.choosing = true;
+        state.epoch
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || Directory::choose(hwnd)).await;
+    let mut state = queue.0.lock().map_err(|_| "busy")?;
+    state.choosing = false;
+    if state.epoch != epoch {
+        return Err("unavailable");
+    }
+    let directory = result
+        .map_err(|_| "unavailable")?
+        .map_err(|error| match error {
+            Problem::Cancelled => "cancelled",
+            _ => "unavailable",
+        })?;
+    let label = directory.label().map_err(|_| "unavailable")?.to_owned();
+    state.directory = Some(directory);
+    Ok(Some(label))
+}
+
 #[tauri::command]
 pub(crate) async fn transfer_start(
     window: WebviewWindow,
@@ -357,7 +432,7 @@ pub(crate) async fn transfer_start(
     let hwnd = window.hwnd().map_err(|_| invalid())?.0 as isize;
     #[cfg(not(windows))]
     let hwnd = 0;
-    let epoch = {
+    let (epoch, directory) = {
         let mut state = queue.0.lock().map_err(|_| busy())?;
         if state.choosing || state.jobs.len() >= 32 {
             return Err(busy());
@@ -366,11 +441,14 @@ pub(crate) async fn transfer_start(
             return Err(Problem::Duplicate.report(id));
         }
         state.choosing = true;
-        state.epoch
+        (state.epoch, state.directory.clone())
     };
     let direction = request.direction;
-    let selected =
-        tauri::async_runtime::spawn_blocking(move || local::select(hwnd, direction)).await;
+    let selected = tauri::async_runtime::spawn_blocking(move || match (direction, directory) {
+        (Direction::Download, Some(folder)) => folder.save(hwnd),
+        _ => local::select(hwnd, direction),
+    })
+    .await;
     let confirmed = sessions.identity(&request.session_id);
     let mut state = queue.0.lock().map_err(|_| busy())?;
     state.choosing = false;

@@ -10,5 +10,5 @@ commands.allow = ["sftp_mutate"]
 
 [[permission]]
 identifier = "allow-sftp-transfer"
-description = "Transfer individual files selected in native dialogs on a claimed session."
-commands.allow = ["transfer_start", "transfer_control"]
+description = "Choose or reset a window-local download folder and confirm each file through a native dialog on a claimed session."
+commands.allow = ["transfer_start", "transfer_control", "download_directory"]

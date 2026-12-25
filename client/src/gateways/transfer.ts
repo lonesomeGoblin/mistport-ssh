@@ -40,6 +40,7 @@ function valid(value: unknown, id: string): value is Progress {
   )
 }
 const errors = new Map([
+  ['directory', '请在选定的下载目录中保存，或在设置中重新选择目录。'],
   ['duplicate', '该文件或目标路径已有传输任务。'],
   ['unavailable', '请先重新连接原主机。'],
   ['changed', '原连接身份已变更，不能继续传输。'],
@@ -56,6 +57,28 @@ function failure(e: unknown, requestId: string) {
     ? e.code
     : ''
 }
+export async function downloadDirectory(action: 'choose' | 'reset') {
+  if (!isTauri()) throw new Error('请在桌面应用中选择本机目录。')
+  try {
+    const name = await invoke<unknown>('download_directory', { action })
+    if (action === 'reset' && name === null) return ''
+    if (
+      action === 'choose' &&
+      typeof name === 'string' &&
+      name.length <= 255 &&
+      name.trim() &&
+      name !== '.' &&
+      name !== '..' &&
+      !/[\\/:\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/u.test(name)
+    )
+      return name
+  } catch (error) {
+    if (error === 'cancelled') return
+    if (error === 'busy') throw new Error('请先完成当前的文件选择。')
+  }
+  throw new Error('无法设置下载目录，请选择可写的本机文件夹。')
+}
+
 export async function start(
   sessionId: string,
   direction: Direction,

@@ -46,6 +46,7 @@ fn main() {
             ssh::monitor::monitor_read,
             ssh::sftp::sftp_browse,
             ssh::sftp::sftp_mutate,
+            ssh::sftp::transfer::download_directory,
             ssh::sftp::transfer::transfer_start,
             ssh::sftp::transfer::transfer_control,
             ssh::pty::pty_close

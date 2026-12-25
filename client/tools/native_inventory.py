@@ -18,7 +18,7 @@ TAURI = CLIENT / "src-tauri"
 TARGET = "x86_64-pc-windows-msvc"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 # Re-review missing notices, embedded libraries and license expressions on updates.
-LOCK_SHA = "4ec09ecbefc3b928225c3d8f34a9038bfd96ccb5eccced3b1b414e20117944e5"
+LOCK_SHA = "18eaf7af30cc9ea3f3630d8da0c61fb8cfd5ee3991a263f6784e4a48302a6fa8"
 SDK = "WebView2.1.0.3800.47.nupkg"
 NSIS = "nsis-3.13.zip"
 PLUGIN = "nsis_tauri_utils.zip"
