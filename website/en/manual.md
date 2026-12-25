@@ -6,7 +6,7 @@ This guide covers both the offline sample and the desktop development build. The
 
 Select **+** beside the current terminal tab. The new name ends in **· 2**, while the directory still shows one active host. Return to the directory, open another host and use the tabs to switch back. Check the active label and user before acting.
 
-Closing the active tab selects the neighbor on the right, or the left if there is no right neighbor. You cannot close the last tab directly. **断开连接** (Disconnect) ends all tabs of the active host. In directory details it acts on the selected host. You can search and copy output, but cannot run remote commands.
+Closing the active tab selects the neighbor on the right, or the left if there is no right neighbor. You cannot close the last tab directly. **断开连接** (Disconnect) ends all tabs of the active host. In directory details it acts on the selected host. In the offline sample, you can only search and copy terminal output. Once you sign in with the desktop build, terminal input goes to the host in the active tab.
 
 ## Reconnect in the desktop development build
 
@@ -40,6 +40,8 @@ To use one folder in the current window, open **主题** (Theme) → **下载目
 - Use the arrow to expand a folder. Click its name to open **文件** (Files). Breadcrumbs and the parent button take you back. In narrow windows, use the central list when the tree is hidden.
 - Open `/var/www/app/server.js` and add a sample comment. Switch views and return. Your unsaved edit remains. **Tab** inserts two spaces. **Ctrl + S** updates the in-memory copy.
 - Make another change, then choose **撤销修改** (Revert) to restore the last saved version. Tabs of one host share drafts. Other hosts keep separate copies. Reloading discards edits.
+
+<SampleScreen scene="editor" />
 
 No SFTP connection exists. Saving cannot verify remote permissions, concurrent writes or disk state. Do not use these files as backups.
 

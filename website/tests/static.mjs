@@ -41,6 +41,23 @@ for (const page of pages) {
   }
   for (const [, link] of source.matchAll(/\s(?:href|src)="([^"]+)"/g)) checkLink(link, page)
 }
+// Only reviewed captures of the offline sample may be published.
+const captures = {
+  'sample-profile.png': '7e3a60d2adb80162f9bb9cbc12838d9a1d4f3e383ccb65f43910aecab0c61f8e',
+  'sample-editor.png': '732f1514fa26db50c039c0c718d70ba59c7f1eaf8ba7122abaf804a5d4619097',
+}
+for (const [file, digest] of Object.entries(captures)) {
+  assert.equal(
+    createHash('sha256')
+      .update(readFileSync(join(root, file)))
+      .digest('hex'),
+    digest,
+  )
+}
+assert.deepEqual(
+  files.filter((path) => /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i.test(path)).sort(),
+  Object.keys(captures).sort(),
+)
 const thirdParty = read('THIRD-PARTY.txt')
 assert(thirdParty.includes('## vitepress -') && thirdParty.includes('## @vue/runtime-core -'))
 assert(!/## (search-insights|preact|@docsearch)/.test(thirdParty))

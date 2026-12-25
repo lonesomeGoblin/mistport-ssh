@@ -1,6 +1,6 @@
 # 快速开始
 
-离线样例需要包含 `client/` 的开发预览源码。若当前分支没有该目录，请先查看开发分支 `develop` 的文件清单。推荐 Windows x64、Edge、Node.js 24 和 pnpm 12.28.0。没有源码时可先阅读[工作台手册](./manual.md)。[下载页](./download.md)记录发行状态。
+请使用 `lonesomeGoblin/mistport-ssh` 仓库 `develop` 分支的源码，确认根目录下有 `client/`。推荐 Windows x64、Edge、Node.js 24 和 pnpm 12.28.0。没有源码时可先阅读[工作台手册](./manual.md)。[下载页](./download.md)记录发行状态。
 
 ::: warning 仅使用样例
 不要输入真实主机、私钥、口令或 API 密钥。即使看到绿色状态和终端输出，也没有建立 SSH 连接。
@@ -29,6 +29,8 @@ pnpm --dir client fixture
 ## 尝试新建配置
 
 选择「新建连接」，填写名称 `lab-a`、地址 `lab.example.invalid` 和用户 `demo`。默认端口为 22，可接受 1 到 65535 的整数。选择 SSH Agent 可避免填写口令。「保存」留在列表，「保存并连接」进入样例工作台。名称忽略大小写去重，刷新后新建的配置消失。
+
+<SampleScreen scene="profile" />
 
 ## 认证、跳板和指纹
 

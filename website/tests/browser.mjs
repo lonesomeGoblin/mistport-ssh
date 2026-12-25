@@ -20,6 +20,7 @@ const types = {
   html: 'text/html',
   js: 'text/javascript',
   svg: 'image/svg+xml',
+  png: 'image/png',
   json: 'application/json',
 }
 const server = createServer((request, response) => {
@@ -117,6 +118,39 @@ try {
         continue
       await page.goto(origin + path)
       await page.locator('h1').first().waitFor()
+      if (/\/(?:index|start|manual)\.html$/.test(path)) {
+        const scene = path.endsWith('/start.html') ? 'profile' : 'editor'
+        const link = page.locator('.sample-screen a')
+        const image = link.locator('img')
+        await image.scrollIntoViewIfNeeded()
+        await image.evaluate((img) => img.decode())
+        assert.equal(await link.getAttribute('href'), prefix + 'sample-' + scene + '.png')
+        assert.equal(await link.getAttribute('target'), '_blank')
+        assert.equal(await image.getAttribute('src'), await link.getAttribute('href'))
+        assert.match(await image.getAttribute('alt'), locale ? /^(The |A )/ : /[\u4e00-\u9fff]/)
+        assert.deepEqual(
+          await image.evaluate((img) => [img.naturalWidth, img.naturalHeight]),
+          [1280, 800],
+        )
+        await link.focus()
+        assert(await link.evaluate((element) => element === document.activeElement))
+        const withinFigure = await page.locator('.sample-screen').evaluate((figure) => {
+          const bottom = figure.getBoundingClientRect().bottom
+          return [...figure.querySelectorAll('span, figcaption')].every(
+            (item) => item.getBoundingClientRect().bottom <= bottom + 1,
+          )
+        })
+        assert(withinFigure, path + ' caption extends beyond the screenshot block')
+        const [tab] = await Promise.all([
+          context.waitForEvent('page', { timeout: 5000 }),
+          page.keyboard.press('Enter'),
+        ])
+        await tab.waitForLoadState()
+        assert.equal(tab.url(), origin + (await link.getAttribute('href')))
+        assert.equal(await tab.evaluate(() => window.opener === null), true)
+        await tab.locator('img').evaluate((img) => img.decode())
+        await tab.close()
+      }
       await checkWidth()
     }
     await page.goto(base + 'missing.html')

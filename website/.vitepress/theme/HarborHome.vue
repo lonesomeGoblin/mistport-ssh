@@ -45,8 +45,8 @@ const paths = [
         <p class="explain">
           {{
             en
-              ? 'Explore terminal tabs, file drafts and model selection in the offline preview guide. Client source and installers are pending release.'
-              : '了解离线样例中的多终端、文件草稿与模型切换。客户端源码和安装包尚未发布，暂不支持真实连接。'
+              ? 'Build the Windows client from source for SSH and SFTP, or try the offline sample without a server. No official installer is available yet.'
+              : 'Windows 开发版支持 SSH 和 SFTP，可从源码构建。也可先试用离线样例。官方安装包尚未发布。'
           }}
         </p>
         <div class="actions">
@@ -59,6 +59,7 @@ const paths = [
         </div>
       </div>
     </section>
+    <SampleScreen scene="editor" />
     <section class="routes">
       <div>
         <h2>{{ en ? 'Field guide' : '操作指南' }}</h2>

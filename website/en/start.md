@@ -1,6 +1,6 @@
 # Quick start
 
-The offline sample requires a development checkout containing `client/`. If the directory is missing, check the `develop` branch for source availability. Use Windows x64, Edge, Node.js 24 and pnpm 12.28.0. Without a checkout, read the [workbench guide](./manual.md) and [release status](./download.md).
+Use the `develop` branch of `lonesomeGoblin/mistport-ssh` and check that `client/` is present at the root. Use Windows x64, Edge, Node.js 24 and pnpm 12.28.0. Without a checkout, read the [workbench guide](./manual.md) and [release status](./download.md).
 
 ::: warning Use sample data only
 Do not enter real hosts, keys, passwords or API credentials. A green indicator and terminal output in this preview do not establish an SSH connection.
@@ -29,6 +29,8 @@ Select **断开连接** (Disconnect) to end all sample terminals for that host. 
 ## Add a profile
 
 Choose **新建连接** (New connection). Use `lab-a`, `lab.example.invalid` and `demo` for the name, host and username. The port defaults to 22 and must be an integer from 1 to 65535. Choose SSH Agent to avoid entering a password. **保存** (Save) keeps the directory open. **保存并连接** (Save and connect) opens the sample workbench. Names must be unique regardless of case. Reloading discards the new profile.
+
+<SampleScreen scene="profile" />
 
 ## Authentication, jump hosts and fingerprints
 
