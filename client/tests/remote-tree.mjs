@@ -5,12 +5,15 @@ import { isolated, launch, settled } from './browser.mjs'
 import assert from 'node:assert/strict'
 // Exercise live components with synthetic IPC only, without a test entry in production.
 const harness = `
-import { createApp, h } from 'vue'
+import { createApp, h, shallowRef } from 'vue'
 import Workbench from '/src/features/workbench/Workbench.vue'
 import { createRemoteDrafts } from '/src/features/files/remoteFiles.ts'
 import { emptyHost } from '/src/features/directory/hosts.ts'
 import '/src/styles/mp1.css'
-const tab = { id: 'a', sessionId: 'one', ordinal: 1, label: 'test', host: emptyHost() }
+const tabs = ['one', 'two'].map((name) => ({
+  id: name, sessionId: name, ordinal: 1, label: name, host: { ...emptyHost(), id: name, name },
+}))
+const active = shallowRef(tabs[0])
 const events = []
 const file = {
   kind: 'file',
@@ -32,12 +35,16 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, { request }) => {
     const { requestId, sessionId, path, change } = request
     const result = { requestId, sessionId }
+    if (cmd === 'monitor_read') {
+      events.push([cmd, sessionId])
+      throw new Error('monitor unavailable')
+    }
     events.push([cmd, path ?? change?.path ?? null, change?.revision ?? null])
     if (cmd === 'sftp_browse') {
       if (path === '/home/same.js')
         return {
           ...result,
-          page: { kind: 'text', path, revision: 'e'.repeat(64), text: 'original' },
+          page: { kind: 'text', path, revision: 'e'.repeat(64), text: sessionId === 'one' ? 'original' : 'second host' },
         }
       return { ...result, page: path === nested.path ? nested : home }
     }
@@ -48,14 +55,15 @@ window.__TAURI_INTERNALS__ = {
 const drafts = createRemoteDrafts()
 const app = createApp(() =>
   h(Workbench, {
-    tabs: [tab],
-    active: tab,
+    tabs,
+    active: active.value,
+    onActivate: (id) => { active.value = tabs.find((tab) => tab.id === id) },
     visible: true,
     aiHidden: true,
     queueOpen: false,
     fixture: false,
     drafts,
-    onTransfer: ({ path, direction }) => events.push([direction, path]),
+    onTransfer: ({ path, direction, tab }) => events.push([direction, path, tab.sessionId]),
   }),
 )
 app.mount('#app')
@@ -109,9 +117,9 @@ try {
   assert.equal(await page.locator('.path-seg.current').textContent(), 'home')
   assert.equal(await page.locator('.file-row').count(), 2)
   await menu(nested, '下载')
-  assert.deepEqual((await events()).at(-1), ['download', nested])
+  assert.deepEqual((await events()).at(-1), ['download', nested, 'one'])
   await menu(sub, '上传到此目录')
-  assert.deepEqual((await events()).at(-1), ['upload', sub])
+  assert.deepEqual((await events()).at(-1), ['upload', sub, 'one'])
   await tree('/home/same.js').click()
   const editor = page.locator('#fileSource')
   await editor.fill('editing')
@@ -137,6 +145,31 @@ try {
         .evaluate((node) => node.clientWidth > innerWidth * (innerWidth > 860 ? 0.6 : 0.9)),
     )
   }
+  const select = async (name, view) => {
+    await page.getByRole('tab', { name, exact: true }).click()
+    await settled(page)
+    assert.equal(
+      await page.locator('[data-view][aria-selected=true]').getAttribute('data-view'),
+      view,
+    )
+  }
+  await tree('/home/same.js').click()
+  assert.equal(await editor.inputValue(), 'editing')
+  await select('two', 'files')
+  await tree('/home/same.js').click()
+  assert.equal(await editor.inputValue(), 'second host')
+  await menu('/home/same.js', '下载')
+  assert.deepEqual((await events()).at(-1), ['download', '/home/same.js', 'two'])
+  await tree('/home/same.js').click({ button: 'right' })
+  await page.locator('#fileContextMenu').waitFor()
+  await select('one', 'files')
+  await page.locator('#fileContextMenu').waitFor({ state: 'hidden' })
+  assert.equal(await editor.inputValue(), 'editing')
+  await page.locator('[data-view="monitor"]').click()
+  await page.locator('.dash-subtitle').filter({ hasText: 'one' }).waitFor()
+  await select('two', 'monitor')
+  await page.locator('.dash-subtitle').filter({ hasText: 'two' }).waitFor()
+  assert.deepEqual((await events()).at(-1), ['monitor_read', 'two'])
   assert.deepEqual(errors, [])
   await page.evaluate(() => window.harness.close())
   await context.close()

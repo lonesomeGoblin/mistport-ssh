@@ -165,10 +165,17 @@ export function useLiveSessions(
   }
 
   function disconnect(hostId: string) {
+    const selected = active.value?.host.id === hostId && !active.value.stopped
     for (const tab of tabs.value) {
       if (tab.host.id !== hostId || tab.stopped) continue
       channels.get(tab.id)?.close()
       stopped(tab.id)
+    }
+    // Only an explicit disconnect changes selection. A lost connection must
+    // never redirect subsequent input to a different server.
+    if (selected) {
+      const remaining = tabs.value.findLast((tab) => !tab.stopped)
+      if (remaining) activeId.value = remaining.id
     }
   }
 

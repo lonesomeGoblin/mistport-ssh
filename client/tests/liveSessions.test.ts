@@ -273,6 +273,45 @@ it('不缓存未获确认的并发数据，也不确认迟到的写入', async (
   expect(calls('pty_ack')).toHaveLength(0)
 })
 
+it('主动断开当前主机选中剩余最后一个在线终端，保留只读历史且不抢占其他主机', async () => {
+  const r = create()
+  r.enter(host, a)
+  r.enter(other, b)
+  r.activate(a.terminalId)
+  ipc.mockResolvedValueOnce(a2)
+  await r.add()
+  r.activate(b.terminalId)
+  r.disconnect(other.id)
+  expect(r.active.value?.id).toBe(a2.terminalId)
+  expect(r.liveIds.value).toEqual([host.id])
+  expect(r.tabs.value.find((tab) => tab.id === b.terminalId)?.stopped).toBe(true)
+  const fresh = { sessionId: crypto.randomUUID(), terminalId: crypto.randomUUID() }
+  r.enter(other, fresh)
+  r.activate(a.terminalId)
+  r.disconnect(other.id)
+  expect(r.active.value?.id).toBe(a.terminalId)
+  r.disconnect(host.id)
+  expect(r.active.value?.stopped).toBe(true)
+  expect(r.liveIds.value).toEqual([])
+  expect(calls('pty_close')).toEqual([b, fresh, a, a2].map((address) => ({ address })))
+})
+
+it('意外断线留在原只读标签，不将后续输入转给仍在线的主机', async () => {
+  const r = opened()
+  const lost = deferred<number | null>()
+  ipc.mockReturnValueOnce(lost.promise)
+  r.enter(other, b)
+  r.ready(b.terminalId)
+  lost.resolve(null)
+  await lost.promise
+  expect(r.liveIds.value).toEqual([host.id])
+  expect(r.active.value?.id).toBe(b.terminalId)
+  expect(r.active.value?.stopped).toBe(true)
+  r.input(b.terminalId, new Uint8Array([65]))
+  await Promise.resolve()
+  expect(calls('pty_write')).toHaveLength(0)
+})
+
 it('主动断开保留只读输出，释放迟到的新通道且不影响后续登录', async () => {
   const result = deferred<number>()
   ipc.mockReturnValueOnce(result.promise)

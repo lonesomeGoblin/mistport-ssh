@@ -212,9 +212,12 @@ async function propose(id: string, text: string, action: 'insert' | 'execute') {
   if (visible && active.id === id && !active.stopped) await review.value?.stage(id, text, action)
 }
 defineExpose({ resetView, write, uploaded, propose })
-watch([() => active.sessionId, () => active.stopped], () => {
-  if (!demo) resetView()
-})
+watch(
+  () => active.stopped,
+  (stopped) => {
+    if (stopped) resetView()
+  },
+)
 watch(
   () => visible,
   () => {
