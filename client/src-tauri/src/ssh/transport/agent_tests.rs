@@ -54,6 +54,8 @@ impl server::Handler for Login {
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
     RejectBinding,
+    BadBinding(&'static [u8]),
+    WindowsSingle,
     Empty,
     Multiple,
     RejectSigning,
@@ -91,15 +93,16 @@ async fn agent(
     binding.session_id()[..].encode(&mut bind).unwrap();
     binding.signature().encode(&mut bind).unwrap();
     bind.push(0); // Direct authentication, never forwarding.
-    let response = if case == Case::RejectBinding {
-        FAILURE
-    } else {
-        SUCCESS
+    let response: &[u8] = match case {
+        Case::RejectBinding => &[FAILURE],
+        Case::BadBinding(bytes) => bytes,
+        Case::WindowsSingle => &[0, 0, 0, 1, SUCCESS],
+        _ => &[SUCCESS],
     };
-    exchange(&mut pipe, &bind, &[response]).await;
+    exchange(&mut pipe, &bind, response).await;
 
     let public = identity.public_key().to_bytes().unwrap();
-    if case != Case::RejectBinding {
+    if !matches!(case, Case::RejectBinding | Case::BadBinding(_)) {
         let mut answer = vec![IDENTITIES_ANSWER];
         let identities = match case {
             Case::Empty => vec![],
@@ -114,7 +117,10 @@ async fn agent(
         exchange(&mut pipe, &[REQUEST_IDENTITIES], &answer).await;
     }
 
-    if matches!(case, Case::Single | Case::RejectSigning) {
+    if matches!(
+        case,
+        Case::Single | Case::WindowsSingle | Case::RejectSigning
+    ) {
         let mut payload = Vec::new();
         binding.session_id()[..].encode(&mut payload).unwrap();
         payload.push(50); // SSH_MSG_USERAUTH_REQUEST
@@ -129,7 +135,7 @@ async fn agent(
         public.encode(&mut request).unwrap();
         payload.encode(&mut request).unwrap();
         0u32.encode(&mut request).unwrap();
-        let response = if case == Case::Single {
+        let response = if matches!(case, Case::Single | Case::WindowsSingle) {
             let signature: Signature = identity.try_sign(&payload).unwrap();
             let mut answer = vec![SIGN_RESPONSE];
             signature.encode_prefixed(&mut answer).unwrap();
@@ -200,8 +206,34 @@ async fn attempt(case: Case) -> Result<bool, ()> {
         },
     )
     .await;
-    assert_eq!(offered, matches!(case, Case::Single | Case::RejectSigning));
+    assert_eq!(
+        offered,
+        matches!(
+            case,
+            Case::Single | Case::WindowsSingle | Case::RejectSigning
+        )
+    );
     result
+}
+
+#[tokio::test]
+async fn windows_framed_success_signs_the_bound_loopback_login() {
+    assert_eq!(attempt(Case::WindowsSingle).await, Ok(true));
+}
+
+#[tokio::test]
+async fn malformed_or_denied_windows_binding_never_requests_identities() {
+    for payload in [
+        &[0, 0, 0, 1, FAILURE][..],
+        &[0, 0, 0, 2, SUCCESS],
+        &[0, 0, 0, 0, SUCCESS],
+        &[SUCCESS, 0],
+        &[SUCCESS, 0, 0, 0, FAILURE],
+        &[0, 0, 0, 1],
+        &[],
+    ] {
+        assert_eq!(attempt(Case::BadBinding(payload)).await, Err(()));
+    }
 }
 
 #[tokio::test]
@@ -298,10 +330,10 @@ async fn hosted_agent_loopback() {
     // Check the required extension before adding an identity. No fallback to
     // unbound authentication when an older service rejects this request.
     let probe = loopback(key().public_key().clone(), async |_link, binding| {
-        let mut client = AgentClient::connect_named_pipe(PIPE)
+        let client = AgentClient::connect_named_pipe(PIPE)
             .await
             .map_err(|_| ())?;
-        client.bind_session(&binding, false).await.map_err(|_| ())?;
+        bind_agent(client.into_inner(), &binding).await?;
         Ok(true)
     })
     .await;

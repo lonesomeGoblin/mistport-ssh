@@ -269,11 +269,11 @@ impl Link {
     async fn authenticate_agent(
         &mut self,
         user: &str,
-        mut agent: AgentClient<impl AgentStream + Unpin + Send>,
+        agent: AgentClient<impl AgentStream + Unpin + Send>,
     ) -> Result<bool, ()> {
         use russh::keys::agent::AgentIdentity;
         let binding = self.handle.agent_session_binding().ok_or(())?;
-        agent.bind_session(binding, false).await.map_err(|_| ())?;
+        let mut agent = bind_agent(agent.into_inner(), binding).await?;
         let keys = agent.request_identities().await.map_err(|_| ())?;
         // Never cycle through personal identities. An ambiguous choice requires
         // an explicit key picker before it can be supported.
@@ -294,6 +294,44 @@ impl Link {
     pub(super) async fn session(&self) -> Result<russh::Channel<client::Msg>, russh::Error> {
         self.handle.channel_open_session().await
     }
+}
+
+#[cfg(any(windows, test))]
+async fn bind_agent<S: AgentStream + Unpin>(
+    mut pipe: S,
+    binding: &russh::keys::agent::AgentSessionBinding,
+) -> Result<AgentClient<S>, ()> {
+    use russh::keys::ssh_encoding::Encode;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const EXTENSION: u8 = 27;
+    const SUCCESS: u8 = 6;
+    let mut request = vec![0, 0, 0, 0, EXTENSION];
+    "session-bind@openssh.com"
+        .encode(&mut request)
+        .map_err(|_| ())?;
+    binding.host_key().encode(&mut request).map_err(|_| ())?;
+    binding.session_id()[..]
+        .encode(&mut request)
+        .map_err(|_| ())?;
+    binding.signature().encode(&mut request).map_err(|_| ())?;
+    request.push(0); // Direct authentication only.
+    let size = u32::try_from(request.len() - 4).map_err(|_| ())?;
+    request[..4].copy_from_slice(&size.to_be_bytes());
+    pipe.write_all(&request).await.map_err(|_| ())?;
+    pipe.flush().await.map_err(|_| ())?;
+
+    // Win32-OpenSSH process_extension can wrap the status in a second
+    // length prefix. Require an exact success frame before reusing this pipe.
+    match pipe.read_u32().await.map_err(|_| ())? {
+        1 => {}
+        5 if pipe.read_u32().await.map_err(|_| ())? == 1 => {}
+        _ => return Err(()),
+    }
+    if pipe.read_u8().await.map_err(|_| ())? != SUCCESS {
+        return Err(());
+    }
+    Ok(AgentClient::connect(pipe))
 }
 
 #[cfg(test)]
