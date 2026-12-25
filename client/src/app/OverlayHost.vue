@@ -85,8 +85,11 @@ function syncLayers() {
   const opener = focused instanceof HTMLElement && !current.contains(focused) ? focused : null
   layers.push({ element: current, opener })
   if (!current.contains(focused)) {
-    current.tabIndex = -1
-    current.focus({ preventScroll: true })
+    // Capture the opener before a nested form moves focus into its first field.
+    const initial = current.querySelector<HTMLElement>('[data-initial-focus]')
+    if (!initial) current.tabIndex = -1
+    const target = initial ?? current
+    target.focus({ preventScroll: true })
   }
 }
 const observer = new MutationObserver(syncLayers)

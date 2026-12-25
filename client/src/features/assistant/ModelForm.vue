@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, shallowRef, useTemplateRef } from 'vue'
+import { reactive, shallowRef } from 'vue'
 import { createModel, validateModel, type Model, type ModelForm } from './models'
 
 const props = defineProps<{ models: readonly Model[]; item: Model | null }>()
@@ -7,7 +7,6 @@ const emit = defineEmits<{ close: []; save: [model: Model] }>()
 const { item } = props
 const demo = import.meta.env.MODE === 'fixture'
 const error = shallowRef('')
-const name = useTemplateRef<HTMLInputElement>('name')
 const fields = reactive<ModelForm>({
   providerType: item?.providerType ?? 'local',
   name: item?.name ?? '',
@@ -22,7 +21,6 @@ function save() {
   if (error.value) return
   emit('save', createModel(fields, item?.id ?? crypto.randomUUID()))
 }
-onMounted(() => name.value?.focus())
 </script>
 
 <template>
@@ -106,7 +104,7 @@ onMounted(() => name.value?.focus())
               ><span class="field-label">模型名称</span
               ><input
                 class="field-input"
-                ref="name"
+                data-initial-focus
                 v-model="fields.name"
                 id="newModelName"
                 placeholder="例如 llama3.1:8b"

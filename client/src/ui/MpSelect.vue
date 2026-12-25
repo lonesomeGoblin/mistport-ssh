@@ -91,9 +91,20 @@ watch(expanded, (active, _, onCleanup) => {
       close(false)
     }
   }
+  const anchor = trigger.value?.getBoundingClientRect()
+  function onScroll(event: Event) {
+    const target = event.target
+    if (!(target instanceof Node) || menu.value?.contains(target)) return
+    // Tab can scroll the trigger into view before opening, but deliver the scroll event later.
+    if (trigger.value && anchor && target.contains(trigger.value)) {
+      const rect = trigger.value.getBoundingClientRect()
+      if (rect.x === anchor.x && rect.y === anchor.y) return
+    }
+    close(menu.value?.contains(document.activeElement))
+  }
   document.addEventListener('pointerdown', outside, options)
   document.addEventListener('focusin', outside, options)
-  document.addEventListener('scroll', outside, options)
+  document.addEventListener('scroll', onScroll, options)
   window.addEventListener('resize', () => close(), options)
   onCleanup(() => controller.abort())
 })
