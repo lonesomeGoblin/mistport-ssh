@@ -6,7 +6,10 @@ This guide covers both the offline sample and the desktop development build. The
 
 Select **+** beside the current terminal tab. The new name ends in **· 2**, while the directory still shows one active host. Return to the directory, open another host and use the tabs to switch back. Check the active label and user before acting.
 
-Closing the active tab selects the neighbor on the right, or the left if there is no right neighbor. You cannot close the last tab directly. **断开连接** (Disconnect) ends all tabs of the active host. In directory details it acts on the selected host. In the offline sample, you can only search and copy terminal output. Once you sign in with the desktop build, terminal input goes to the host in the active tab.
+Closing the active tab selects the neighbor on the right, or the left if there is no right neighbor. **断开连接** (Disconnect) in the top bar acts on the active host. In directory details it acts on the selected host.
+
+- In the offline sample, you can only search and copy output. You cannot close the last tab directly. Disconnect removes all tabs for that host.
+- In the desktop development build, input goes to the host in the active tab. You cannot close the last live terminal directly. Disconnect ends all live terminals for that host and keeps their output read-only. Check the selected tab before typing again.
 
 ## Reconnect in the desktop development build
 
