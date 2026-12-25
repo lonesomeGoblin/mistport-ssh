@@ -100,6 +100,38 @@ function guardInput(event: Event) {
   event.preventDefault()
 }
 
+// The xterm block cursor has two discrete colors. Advancing its own keyframes
+// at the two visible steps cuts idle rendering work in WebView2.
+let stopBlink: (() => void) | undefined
+function stepCursor(event: AnimationEvent) {
+  const cursor = event.target
+  if (
+    !(cursor instanceof HTMLElement) ||
+    !cursor.classList.contains('xterm-cursor-blink') ||
+    !event.animationName.startsWith('blink_block_')
+  )
+    return
+  const blink = cursor
+    .getAnimations()
+    .find((a) => a instanceof CSSAnimation && a.animationName === event.animationName)
+  if (!blink || blink.playState !== 'running' || blink.effect?.getTiming().duration !== 1000) return
+
+  stopBlink?.()
+  blink.pause()
+  blink.currentTime = 0
+  const timer = window.setInterval(() => {
+    if (!cursor.isConnected || blink.playState !== 'paused') return stop()
+    blink.currentTime = blink.currentTime === 0 ? 500 : 0
+  }, 500)
+  const stop = () => {
+    window.clearInterval(timer)
+    blink.removeEventListener('cancel', stop)
+    if (stopBlink === stop) stopBlink = undefined
+  }
+  blink.addEventListener('cancel', stop)
+  stopBlink = stop
+}
+
 function fitToView() {
   if (frame || !props.visible) return
   frame = requestAnimationFrame(() => {
@@ -212,6 +244,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopBlink?.()
   observer?.disconnect()
   cancelAnimationFrame(frame)
   for (const reject of pending) reject(new Error('终端已关闭'))
@@ -314,6 +347,7 @@ onBeforeUnmount(() => {
       <div
         ref="mount"
         class="term-mount"
+        @animationstart="stepCursor"
         @keydown.capture="guardInput"
         @keypress.capture="guardInput"
         @keyup.capture="guardInput"

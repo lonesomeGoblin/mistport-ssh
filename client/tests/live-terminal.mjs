@@ -66,6 +66,25 @@ try {
   const textarea = page.locator('.xterm-helper-textarea')
   const focused = () => textarea.evaluate((field) => document.activeElement === field)
   assert.equal((await events()).ready, 1)
+  // A focused block cursor must keep alternating after a redraw and refocus.
+  // Check the actual rendered colors rather than an animation's play state.
+  const blink = async () => {
+    for (const lit of [true, false, true]) {
+      await page.waitForFunction((lit) => {
+        const cursor = document.querySelector('.xterm-rows.xterm-focus .xterm-cursor-block')
+        if (!cursor) return false
+        const style = getComputedStyle(cursor)
+        return lit
+          ? style.backgroundColor === 'rgb(128, 165, 255)'
+          : style.color === 'rgb(128, 165, 255)' && style.backgroundColor === 'rgba(0, 0, 0, 0)'
+      }, lit)
+    }
+  }
+  await blink()
+  await textarea.evaluate((field) => field.blur())
+  await page.waitForFunction(() => !document.querySelector('.xterm-rows.xterm-focus'))
+  await textarea.focus()
+  await blink()
   assert.ok(await focused())
   await page.keyboard.press('a')
   await page.keyboard.press('Control+c')
@@ -107,6 +126,7 @@ try {
   await write(message.subarray(1))
   await setState({ visible: true })
   assert.ok(await focused())
+  await blink()
   await page.locator('#copy').click()
   await page.waitForFunction(() => window.harness.events.copies.length === 1)
   assert.deepEqual((await events()).copies, ['link\n雾港・one\n雾港・two'])
@@ -127,6 +147,7 @@ try {
   await page.waitForFunction(() => window.harness.events.sizes.length > 1)
   const sizes = (await events()).sizes
   assert.notDeepEqual(sizes.at(-1), sizes[0])
+  await blink()
   assert.ok(sizes.every(([cols, rows]) => cols >= 2 && cols <= 512 && rows >= 1 && rows <= 256))
   await page.keyboard.insertText('雾港')
   const typed = [97, 3, ...Buffer.from('雾港')]
