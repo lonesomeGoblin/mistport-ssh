@@ -88,13 +88,13 @@ When the first terminal attaches, SQLite records the last login time locally. Re
 4. The status bar shows **SSH 单跳**. Only the destination gets a terminal and a last-login timestamp. If forwarding fails, check name resolution and forwarding permissions on the gateway. The client never retries the destination directly.
 
 
-原生缓冲区编解码测试仅在内存中处理随机合成值。隔离 Agent 测试用内存通道和回环服务器验证会话绑定、拒绝分支和单身份签名。均不访问现有凭据、系统 Agent 或用户密钥。
+Windows 原生缓冲区测试在内存中使用随机值，验证切换跳板、API 地址、模型或构建模式后原保存授权失效，并用一次性口令解锁临时加密私钥。测试不打开系统凭据窗口。隔离 Agent 测试用内存通道和回环服务器验证会话绑定、拒绝分支和单身份签名。均不访问现有凭据、系统 Agent 或用户密钥。
 
-Native buffer tests use random data in memory. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
+Windows tests pack and unpack random credentials in memory. They check that changing the jump route, API endpoint, model or build mode invalidates consent to save, and unlock a temporary encrypted key with a one-time passphrase. They do not open the system credential dialog. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
 
-仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。前者在凭据库写入并清理随机测试记录。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
+仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。前者只在随机测试命名空间内写入 SSH 和 API 两条凭据，验证更新与删除互不影响，再逐条确认已清理。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
 
-Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The vault check writes and removes a random test record. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
+Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The vault check uses a random test namespace for separate SSH and API records. It verifies that updating and deleting the SSH record leaves the API record intact, then checks that both records are gone. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
 
 
 ## Windows x64 安装验收 · Installer verification

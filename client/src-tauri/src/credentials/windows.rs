@@ -299,6 +299,9 @@ fn stored_password(bytes: &[u8]) -> Result<Secret, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credentials::tests::{key, profile};
+
+    const API: &str = "https://api.example.com/v1/chat/completions";
 
     fn target() -> Target {
         Target {
@@ -308,7 +311,7 @@ mod tests {
         }
     }
 
-    // This test touches one random, synthetic record on a disposable runner.
+    // Only random test names on a disposable runner may reach the vault.
     // It is absent from normal builds, including the default test suite.
     #[cfg(feature = "hosted-vault-test")]
     #[test]
@@ -359,27 +362,27 @@ mod tests {
             }
         }
 
-        let destination = Target {
-            name: format!("MistportSSH:test:{}", uuid::Uuid::new_v4()),
-            ..target()
+        // Even a regression in the scope builder must not select a real record.
+        let namespace = format!("MistportSSH:test:{}", uuid::Uuid::new_v4());
+        let isolated = |mut target: Target| {
+            target.name = format!("{namespace}:{}", target.name);
+            target
         };
+        let destination = isolated(Target::new(&profile(), &key(), None, false).unwrap());
+        let other = isolated(Target::api(API, "model-a", false).unwrap());
+        assert_ne!(destination.name, other.name);
         let input = |save| {
             let value = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
-            let units = Zeroizing::new(wide(&value));
             destination
-                .submitted(&wide(&destination.user), &[0], &units, save)
+                .unpack(&packed_input(&destination.user, &value), save)
                 .unwrap()
         };
         let mut cleanup = Cleanup::for_empty(&destination);
+        let mut other_cleanup = Cleanup::for_empty(&other);
         destination.persist(&input(false)).unwrap();
         assert!(destination.read().unwrap().is_none());
 
         let initial = input(true);
-        let other = Target {
-            name: format!("MistportSSH:test:{}", uuid::Uuid::new_v4()),
-            ..target()
-        };
-        let other_cleanup = Cleanup::for_empty(&other);
         assert_eq!(other.persist(&initial), Err(Error::Invalid));
         assert!(other.read().unwrap().is_none());
         assert!(destination.read().unwrap().is_none());
@@ -396,25 +399,37 @@ mod tests {
         };
         assert!(matches!(wrong_user.read(), Err(Error::Invalid)));
 
+        let token = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+        let api_secret = other
+            .unpack(&packed_input("API-Key", &token), true)
+            .unwrap();
+        assert_eq!(destination.persist(&api_secret), Err(Error::Invalid));
+        assert!(destination.read().unwrap().unwrap().expose() == initial.expose());
+        assert!(other.read().unwrap().is_none());
+
+        other.persist(&api_secret).unwrap();
+        other_cleanup.must_exist = true;
+        let saved = other.read().unwrap().unwrap();
+        assert!(!saved.should_save() && saved.expose() == token.as_str());
+        assert!(destination.read().unwrap().unwrap().expose() == initial.expose());
+
         let updated = input(true);
         destination.persist(&updated).unwrap();
         let stored = destination.read().unwrap().unwrap();
         assert!(stored.expose() == updated.expose() && stored.expose() != initial.expose());
-        assert!(other.read().unwrap().is_none());
+        assert!(other.read().unwrap().unwrap().expose() == token.as_str());
         drop(cleanup);
+        assert!(other.read().unwrap().unwrap().expose() == token.as_str());
         drop(other_cleanup);
         assert!(destination.read().unwrap().is_none());
         assert!(other.read().unwrap().is_none());
     }
 
-    #[test]
-    fn native_generic_buffer_round_trip_does_not_touch_the_vault() {
+    fn packed_input(login: &str, value: &str) -> PromptBuffer {
         use windows_sys::Win32::System::Com::CoTaskMemAlloc;
 
-        let destination = target();
-        let user = wide(&destination.user);
-        let temporary = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
-        let password = Zeroizing::new(wide(&temporary));
+        let user = wide(login);
+        let password = Zeroizing::new(wide(value));
         // Match the documented CredUI allocator so PromptBuffer owns the
         // whole allocation even if packing fails or the test panics.
         let capacity = 4096;
@@ -440,9 +455,83 @@ mod tests {
         assert_ne!(ok, 0);
         assert!((1..=buffer.size).contains(&used));
         buffer.size = used;
+        buffer
+    }
+
+    #[test]
+    fn native_generic_buffer_round_trip_does_not_touch_the_vault() {
+        let destination = target();
+        let temporary = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
+        let buffer = packed_input(&destination.user, &temporary);
         let decoded = destination.unpack(&buffer, false).unwrap();
         assert!(!decoded.should_save());
         assert!(decoded.expose() == temporary.as_str());
+    }
+
+    #[test]
+    fn native_password_consent_cannot_follow_a_changed_route() {
+        let mut host = profile();
+        host.user = "测试用户".into();
+        let direct = Target::new(&host, &key(), None, false).unwrap();
+        let value = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
+        let input = packed_input(&host.user, &value);
+        let password = direct.unpack(&input, true).unwrap();
+        assert!(password.expose() == value.as_str());
+        assert_eq!(direct.authorize_save(&password), Ok(true));
+
+        let mut gate = profile();
+        gate.id = "2".repeat(32);
+        gate.host = "hop.example".into();
+        host.jump.clone_from(&gate.id);
+        let via = Target::new(&host, &key(), Some((&gate, &key())), false).unwrap();
+        assert_eq!(via.authorize_save(&password), Err(Error::Invalid));
+        let hop = Target::new(&gate, &key(), None, false).unwrap();
+        assert!(matches!(hop.unpack(&input, true), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn native_api_consent_requires_the_original_destination_model_and_build() {
+        let api = Target::api(API, "model-a", false).unwrap();
+        let token = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+        let input = packed_input("API-Key", &token);
+        let once = api.unpack(&input, false).unwrap();
+        assert_eq!(api.authorize_save(&once), Ok(false));
+        let saved = api.unpack(&input, true).unwrap();
+        assert!(saved.expose() == token.as_str());
+        assert_eq!(api.authorize_save(&saved), Ok(true));
+        for changed in [
+            Target::api(API, "model-a", true),
+            Target::api(API, "model-b", false),
+            Target::api(
+                "https://api.example.com/v2/chat/completions",
+                "model-a",
+                false,
+            ),
+        ] {
+            assert_eq!(changed.unwrap().authorize_save(&saved), Err(Error::Invalid));
+        }
+        let wrong = packed_input("api-key", &token);
+        assert!(matches!(api.unpack(&wrong, true), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn one_time_native_passphrase_unlocks_an_encrypted_identity() {
+        use ssh_key::{Algorithm, PrivateKey};
+
+        let identity = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let value = Zeroizing::new(format!("临时🌫{}", uuid::Uuid::new_v4()));
+        let encrypted = identity
+            .encrypt(&mut rand::rng(), value.as_bytes())
+            .unwrap();
+        let prompt = Target {
+            name: String::new(),
+            ..target()
+        };
+        let input = packed_input(&prompt.user, &value);
+        let passphrase = prompt.unpack(&input, false).unwrap();
+        assert!(!passphrase.should_save());
+        let unlocked = encrypted.decrypt(passphrase.expose()).unwrap();
+        assert_eq!(unlocked.public_key(), identity.public_key());
     }
 
     #[test]

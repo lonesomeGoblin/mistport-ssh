@@ -1,6 +1,6 @@
 use super::*;
 
-fn profile() -> Profile {
+pub(super) fn profile() -> Profile {
     Profile {
         id: "1".repeat(32),
         version: 1,
@@ -20,7 +20,7 @@ fn profile() -> Profile {
     }
 }
 
-fn key() -> HostKey {
+pub(super) fn key() -> HostKey {
     HostKey {
         algorithm: "ssh-ed25519".into(),
         fingerprint: format!("SHA256:{}", "A".repeat(43)),
