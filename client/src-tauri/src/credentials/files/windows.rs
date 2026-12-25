@@ -157,6 +157,18 @@ pub(super) fn choose(hwnd: isize, caption: &str) -> Result<Zeroizing<Vec<u8>>, E
     read_selected(&name)
 }
 
+// A Windows TEMP value can use a short name or different casing. Supply
+// fixtures in the same long-path form as a native file selection. Never
+// resolve aliases on paths received from the user.
+#[cfg(test)]
+pub(crate) fn picker_test_dir() -> std::path::PathBuf {
+    let root = std::env::temp_dir().canonicalize().unwrap();
+    let name = root.to_str().unwrap();
+    local_path(name.strip_prefix(r"\\?\").unwrap_or(name))
+        .expect("tests require a local temporary directory")
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,8 +191,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_different_spelling_of_the_open_file() {
+        let root = picker_test_dir();
+        let id = uuid::Uuid::new_v4();
+        let path = root.join(format!("mistport-{id}.tmp"));
+        let alias = root.join(format!("MISTPORT-{id}.tmp"));
+        let handle = File::create_new(&path).unwrap();
+        let valid = check_handle(&handle, &path);
+        let mismatch = check_handle(&handle, &alias);
+        drop(handle);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(valid, Ok(()));
+        assert_eq!(mismatch, Err(Error::Invalid));
+    }
+
+    #[test]
     fn bounds_selected_files_and_rejects_directories() {
-        let root = std::env::temp_dir().join(format!("mistport-key-{}", uuid::Uuid::new_v4()));
+        let root = picker_test_dir().join(format!("mistport-key-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
         let path = root.join("数据");
         let file = path.to_str().unwrap();

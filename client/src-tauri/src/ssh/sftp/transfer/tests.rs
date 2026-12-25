@@ -1,4 +1,5 @@
 use super::*;
+use crate::credentials::files::windows::picker_test_dir;
 use crate::ssh::sftp::reader::tests::service::{Behavior, session};
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use std::{
@@ -34,7 +35,7 @@ pub(super) fn fixture(
 }
 
 pub(super) fn fresh() -> PathBuf {
-    std::env::temp_dir().join(format!("mistport-{}.bin", uuid::Uuid::new_v4()))
+    picker_test_dir().join(format!("mistport-{}.bin", uuid::Uuid::new_v4()))
 }
 
 #[test]

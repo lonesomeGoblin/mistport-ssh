@@ -216,10 +216,12 @@ pub(super) fn publish(file: &File, path: &Path) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credentials::files::windows::picker_test_dir;
     use std::fs;
+
     #[test]
     fn native_partial_is_removed_on_cancel_and_published_without_overwrite() {
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = picker_test_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&dir).unwrap();
         let dest = dir.join("文件.bin");
         let select = || open(dest.to_str().unwrap(), Direction::Download);
