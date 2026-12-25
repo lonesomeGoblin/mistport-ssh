@@ -135,7 +135,7 @@ Build under a clean Windows test account with the Evergreen WebView2 Runtime ins
 
 ```powershell
 $env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'mistport-installer-target'
-pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json -- -- --locked
+pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json '--' --locked
 Get-FileHash -Algorithm SHA256 -Path "$env:CARGO_TARGET_DIR/release/bundle/nsis/*-setup.exe"
 ```
 
