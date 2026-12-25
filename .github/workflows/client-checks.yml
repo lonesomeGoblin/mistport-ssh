@@ -1,0 +1,115 @@
+name: Windows client checks
+
+on:
+  push:
+    branches: [main, develop, 'release/*']
+    paths:
+      - 'client/**'
+      - LICENSE
+      - .gitattributes
+      - '.github/scripts/windows-pnpm.ps1'
+      - '.github/workflows/client-checks.yml'
+  pull_request:
+    branches: [main, develop, 'release/*']
+    paths:
+      - 'client/**'
+      - LICENSE
+      - .gitattributes
+      - '.github/scripts/windows-pnpm.ps1'
+      - '.github/workflows/client-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    # External changes require separate manual review in an isolated environment.
+    if: >-
+      github.repository == 'lonesomeGoblin/mistport-ssh' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id &&
+        github.event.pull_request.head.repo.fork == false &&
+        github.event.pull_request.user.login == github.repository_owner))
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: client
+    steps:
+      - name: Check out the client and license
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /client/
+            /LICENSE
+            /.gitattributes
+            /.github/scripts/windows-pnpm.ps1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          architecture: x64
+          package-manager-cache: false
+
+      - name: Verify the pinned Windows pnpm binary
+        run: ../.github/scripts/windows-pnpm.ps1
+
+      - name: Install frozen dependencies without lifecycle scripts
+        run: pnpm.exe install --frozen-lockfile --ignore-scripts --registry=https://registry.npmjs.org/
+
+      - name: Check formatting, types and lint
+        run: |
+          pnpm.exe run format
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.exe run check
+
+      - name: Run unit tests with coverage
+        run: pnpm.exe run coverage
+
+      - name: Build the offline fixture
+        run: pnpm.exe run build:fixture
+
+      - name: Exercise interactions and cancellation in Edge
+        run: |
+          pnpm.exe run behavior
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.exe exec node tests/capture-cancel.mjs
+
+      - name: Check terminal and remote tree components in Edge
+        run: |
+          pnpm.exe exec node tests/live-terminal.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.exe exec node tests/remote-tree.mjs
+
+      - name: Prepare the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value 'RUSTUP_TOOLCHAIN=1.100.1-x86_64-pc-windows-msvc' -Encoding utf8
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Fetch locked crates
+        run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Check native code with Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --all-targets -- -D warnings
+
+      - name: Test native code
+        run: cargo test --manifest-path src-tauri/Cargo.toml --frozen
+
+      - name: Build the desktop application without an installer
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: pnpm.exe exec tauri build --debug --no-bundle -- --frozen
+
+      - name: Check production assets and startup isolation in Edge
+        run: pnpm.exe run production
