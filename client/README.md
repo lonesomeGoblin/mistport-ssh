@@ -36,7 +36,7 @@ Ship both third-party notice files with the web assets. The supplement includes 
 
 ## Windows 桌面开发 · Desktop development
 
-需 Rust MSVC 工具链、C++ Build Tools、Windows SDK 和 WebView2。先检查 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/)。发布包暂未开启。Do not distribute development binaries. Use distinct Cargo output trees for the two modes.
+需 Rust MSVC 工具链、C++ Build Tools、Windows SDK 和 WebView2。先检查 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/)。仅有开发测试包，不分发开发二进制。Do not distribute development binaries. Use distinct Cargo output trees for the two modes.
 
 ```powershell
 cargo fmt --manifest-path client/src-tauri/Cargo.toml --check
@@ -92,6 +92,31 @@ When the first terminal attaches, SQLite records the last login time locally. Re
 
 Native buffer tests use random data in memory. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
 
+
+## Windows x64 安装验收 · Installer verification
+
+安装器使用单独的 NSIS 配置。普通 Cargo、开发服务器和样例均不依赖生产目录的许可文件。在安装 WebView2 Evergreen 的干净 Windows 测试用户下构建，首次打包需要获取 Tauri 固定版本的 NSIS 工具。应用依赖锁定，打包时重建前端并收录许可。以下仅用于本地测试，尚无签名或正式发布。
+
+Build under a clean Windows test account with the Evergreen WebView2 Runtime installed. The explicit NSIS config keeps generated notices out of ordinary Cargo and fixture builds. The first bundle needs Tauri’s pinned NSIS tools. This local build is unsigned. No public release is available.
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'mistport-installer-target'
+pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json -- -- --locked
+Get-FileHash -Algorithm SHA256 -Path "$env:CARGO_TARGET_DIR/release/bundle/nsis/*-setup.exe"
+```
+
+核验安装包来源和哈希。仅在无现有会话和数据的测试用户下安装。当前用户安装，缺少 WebView2 时中止。关闭应用后，将实际安装目录传入下方命令。该检查针对本地未签名安装，逐字节核对 NSIS 标记之外的程序内容及随包许可。签名会改变二进制，分发前还需单独核验原生依赖许可与签名状态。
+
+Verify the source and digest before running setup in a disposable account. Setup targets the current user and requires WebView2. Close the app, then substitute the actual installation directory below. The check compares unsigned executables with the Tauri NSIS marker accounted for and verifies packaged notices. Signing changes executable bytes. Native notices and signing status require separate checks before distribution.
+
+```powershell
+$installation = Join-Path $env:LOCALAPPDATA 'Mistport SSH'
+node client/tests/installed-bundle.mjs "$env:CARGO_TARGET_DIR/release/mistport-ssh.exe" "$installation/mistport-ssh.exe"
+```
+
+升级前结束传输并保存草稿，退出所有实例，备份测试用户的应用数据目录。用新版本安装器升级，重启核对主机、指纹与凭据范围。禁止覆盖降级。回滚时先退出并卸载新版，保留数据，核验旧包再安装。若数据库版本不同，在独立目录使用升级前备份，勿覆盖新数据。卸载器不清理 Windows 凭据。
+
+Before upgrading, finish transfers, save drafts, exit every instance and back up the test account’s app data. Run the newer installer. Restart and verify profiles, fingerprints and credential scope. In-place downgrades are blocked. To roll back, exit and uninstall the newer version while keeping data, verify the previous installer and reinstall. For an incompatible schema, use a separate copy of the earlier backup. Preserve the newer data. Uninstalling leaves Windows credentials intact.
 
 ## 文件认证 · File authentication
 
