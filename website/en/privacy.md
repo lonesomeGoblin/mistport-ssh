@@ -39,7 +39,9 @@ While visible, Monitor runs a fixed read-only command on a separate SSH channel.
 
 ## AI services
 
-Live AI services are unavailable. Before release, the client must show the destination and redacted content before sending. Changing models must send nothing. Insertion must omit the trailing newline. Each execution must require confirmation of the target, complete command and risk. Model output can contain mistakes or malicious instructions.
+The desktop development build sends one reviewed message at a time. It never automatically adds history, files or terminal output. Switching models sends nothing. Redaction recognizes only some common credential formats and may mask the rest of a line after a sensitive field. Remove secrets before previewing and review each item. Replies may contain mistakes or malicious instructions.
+
+Local requests go to `http://127.0.0.1:11434/api/chat`. Verify the local service, model source and network behavior. The API requires a public HTTPS domain. Requests bypass system proxies and never follow redirects. Windows credentials are scoped by full endpoint, model name and development or release environment. Removing a model leaves stored credentials in Windows.
 
 ## Report a problem
 

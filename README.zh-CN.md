@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [快速开始](website/start.md) · [工作台手册](website/manual.md) · [安全与隐私](website/privacy.md)
 
-Mistport SSH 是面向 Windows 的桌面 SSH 客户端项目。当前可以离线试用连接中心、终端标签、文件草稿、传输队列、监控布局和模型选择。普通桌面开发版可核对直连主机的 Ed25519 指纹，并在单独确认登录后打开多个 SSH 终端。仅限获授权的隔离测试环境。Windows 凭据和 Agent 尚待实机验证。普通桌面开发版已接入 [SFTP 文件操作、传输与 Linux 监控](website/manual.md)。模型调用和安装包尚未开放。
+Mistport SSH 是面向 Windows 的桌面 SSH 客户端项目。当前可以离线试用连接中心、终端标签、文件草稿、传输队列、监控布局和模型选择。普通桌面开发版可核对直连主机的 Ed25519 指纹，并在单独确认登录后打开多个 SSH 终端。仅限获授权的隔离测试环境。Windows 凭据和 Agent 尚待实机验证。普通桌面开发版已接入 [SFTP 文件操作、传输与 Linux 监控](website/manual.md)。桌面开发版支持逐次授权的本机模型和 HTTPS 对话。暂无安装包。
 
 ## 运行离线样例
 

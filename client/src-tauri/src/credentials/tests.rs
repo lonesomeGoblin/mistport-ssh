@@ -130,6 +130,34 @@ fn binds_jump_identity_and_rejects_mismatched_paths() {
 }
 
 #[test]
+fn api_credentials_bind_provider_path_model_and_build() {
+    let url = "https://api.example.com/v1/chat/completions";
+    let name = |url, model, dev| Target::api(url, model, dev).unwrap().name;
+    let id = name(url, "model-a", false);
+    assert!(id.starts_with("MistportSSH:api:v1:release:"));
+    assert!(!id.contains("model-a") && !id.contains("example"));
+    assert_ne!(id, direct(&profile()));
+    assert_ne!(id, name(url, "model-b", false));
+    assert_ne!(id, name(url, "model-a", true));
+    assert_ne!(
+        id,
+        name(
+            "https://api.example.com/v2/chat/completions",
+            "model-a",
+            false
+        )
+    );
+    assert_ne!(
+        id,
+        name(
+            "https://other.example.com/v1/chat/completions",
+            "model-a",
+            false
+        )
+    );
+}
+
+#[test]
 fn synthetic_inputs_never_authorize_storage() {
     let secret = Secret::synthetic(&"x".repeat(5));
     assert!(!secret.should_save());

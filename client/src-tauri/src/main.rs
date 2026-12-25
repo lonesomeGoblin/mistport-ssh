@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chat;
 mod credentials;
 mod exit;
 mod inventory;
@@ -13,10 +14,12 @@ fn main() {
         .manage(ssh::Checks::default())
         .manage(ssh::pty::Sessions::default())
         .manage(ssh::sftp::transfer::Transfers::default())
+        .manage(chat::Chats::default())
         .manage(exit::Guard::default())
         .on_window_event(exit::on_window_event)
         .on_page_load(|view, payload| {
             if view.label() == "main" && matches!(payload.event(), PageLoadEvent::Started) {
+                view.state::<chat::Chats>().clear();
                 view.state::<exit::Guard>().clear();
                 view.state::<ssh::Checks>().cancel(None);
                 view.state::<ssh::sftp::transfer::Transfers>().clear();
@@ -24,6 +27,9 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            chat::chat_prepare,
+            chat::chat_send,
+            chat::chat_cancel,
             exit::watch_exit,
             exit::answer_exit,
             inventory::profiles_list,
@@ -48,6 +54,7 @@ fn main() {
         .expect("无法启动雾港 SSH")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<chat::Chats>().clear();
                 app.state::<ssh::sftp::transfer::Transfers>().clear();
                 app.state::<ssh::pty::Sessions>().clear();
             }

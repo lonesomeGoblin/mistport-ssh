@@ -30,6 +30,9 @@ const live = useLiveSessions(async (id, bytes) => {
 }, toast)
 const registry = sample ?? live
 const { tabs, active, liveIds } = registry
+const onlineTerminals = computed(
+  () => new Set(tabs.value.filter((t) => !t.stopped).map((t) => t.id)),
+)
 const title = useTemplateRef('title')
 const overlay = useTemplateRef('overlay')
 const { hosts: profiles, state, retry, save, markUsed, trackLogin } = useProfiles(gateway, toast)
@@ -71,6 +74,21 @@ function connected(address: Address) {
   } catch {
     toast('无法接管终端，请重新连接')
   }
+}
+function command(id: string, text: string, action: 'insert' | 'execute') {
+  const tab = active.value
+  if (
+    fixture ||
+    home.value ||
+    !unlocked.value ||
+    aiHidden.value ||
+    !tab ||
+    tab.id !== id ||
+    tab.stopped
+  )
+    return
+  if (innerWidth < 950) aiHidden.value = true
+  void desk.value?.propose(id, text, action)
 }
 function finishVerification(message?: string) {
   verifying.value = undefined
@@ -222,6 +240,10 @@ onUnmounted(() => {
     >
       <Assistant
         :terminal-name="active.label"
+        :terminal-id="active.id"
+        :online-terminals="onlineTerminals"
+        :host="active.host.user + '@' + active.host.host + ':' + active.host.port"
+        @command="command"
         :user="active.host.user"
         :visible="!home && !aiHidden"
         :fixture

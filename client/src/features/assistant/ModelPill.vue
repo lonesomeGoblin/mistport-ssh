@@ -5,6 +5,7 @@ import ProviderIcon from './ProviderIcon.vue'
 
 const props = defineProps<{ model?: Model; models: readonly Model[]; visible: boolean }>()
 const emit = defineEmits<{ select: [model: Model]; manage: [] }>()
+const demo = import.meta.env.MODE === 'fixture'
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 const menu = useTemplateRef<HTMLDivElement>('menu')
 const expanded = shallowRef(false)
@@ -137,7 +138,9 @@ watch(expanded, (active, _, cleanup) => {
     >
       <div class="model-switch-head">
         <span class="model-switch-title">切换模型</span>
-        <span class="model-switch-sub" id="modelSwitchSub">{{ models.length }} 个可用</span>
+        <span class="model-switch-sub" id="modelSwitchSub"
+          >{{ models.length }} {{ demo ? '个可用' : '个已配置' }}</span
+        >
       </div>
       <div class="model-switch-list" id="modelSwitchList" role="listbox" aria-label="切换模型">
         <template v-for="group in groups" :key="group.name">

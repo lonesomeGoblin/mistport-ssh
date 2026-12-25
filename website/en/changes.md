@@ -11,4 +11,6 @@
 - Inventory schema v4 adds key and certificate authentication with native file selection on each login. It stores the latest login only after the first terminal attaches. Older builds cannot open it. Close the app and back up the test directory before upgrading.
 - The desktop build adds [SFTP and Linux monitoring](./manual.md). After a disconnect, sign in again to resume a transfer after offset and content checks.
 
-AI services and desktop installers are pending. Testers with preview source can follow the [quick start](./start.md) to try the isolated sample. See the [roadmap](./roadmap.md) for upcoming checks.
+- The desktop development build adds [per-request model consent](./manual.md) and terminal command review.
+
+Desktop installers are pending. Testers with preview source can follow the [quick start](./start.md) to try the isolated sample. See the [roadmap](./roadmap.md) for upcoming checks.

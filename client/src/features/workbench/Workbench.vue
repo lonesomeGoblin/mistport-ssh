@@ -2,6 +2,7 @@
 import {
   computed,
   defineAsyncComponent,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   shallowRef,
@@ -28,6 +29,7 @@ import { fixtureQueue, useTransfers } from '../transfers/queue'
 import { useColumns } from './layout'
 import SplitHandle from './SplitHandle.vue'
 import ContextMenu from './ContextMenu.vue'
+import CommandReview from './CommandReview.vue'
 import TerminalStrip from './TerminalStrip.vue'
 import TerminalSurface from './TerminalSurface.vue'
 const LiveTerminal = defineAsyncComponent(() => import('./LiveTerminal.vue'))
@@ -68,7 +70,7 @@ const workspace = useTemplateRef<HTMLElement>('workspace')
 const tree = useTemplateRef<HTMLElement>('tree')
 const notify = (message: string) => emit('toast', message)
 const demo = import.meta.env.MODE === 'fixture' && fixture
-const { dimensions, change } = useColumns(workspace, () => !demo || aiHidden, notify)
+const { dimensions, change } = useColumns(workspace, () => aiHidden, notify)
 const {
   sessions,
   record,
@@ -202,7 +204,14 @@ function resetView() {
   dismiss()
   view.value = 'terminal'
 }
-defineExpose({ resetView, write, uploaded })
+const review = useTemplateRef('commandReview')
+async function propose(id: string, text: string, action: 'insert' | 'execute') {
+  if (demo || !visible || active.id !== id || !active.sessionId || active.stopped) return
+  resetView()
+  await nextTick()
+  if (visible && active.id === id && !active.stopped) await review.value?.stage(id, text, action)
+}
+defineExpose({ resetView, write, uploaded, propose })
 watch([() => active.sessionId, () => active.stopped], () => {
   if (!demo) resetView()
 })
@@ -270,7 +279,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     class="workspace"
     id="deskWorkspace"
     ref="workspace"
-    :class="{ 'ai-collapsed': demo && aiHidden, 'live-workspace': !demo, 'live-files': showFiles }"
+    :class="{ 'ai-collapsed': aiHidden, 'live-workspace': !demo, 'live-files': showFiles }"
     :inert="!visible"
     :style="{
       '--tree-width': dimensions.treeWidth + 'px',
@@ -465,9 +474,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
           @refresh="refresh"
         />
       </div>
+      <CommandReview
+        v-if="!demo"
+        ref="commandReview"
+        :active
+        :visible="visible && view === 'terminal'"
+        @notify="notify"
+        @execute="
+          (id, bytes) =>
+            visible &&
+            view === 'terminal' &&
+            active.id === id &&
+            !active.stopped &&
+            emit('input', id, bytes)
+        "
+      />
     </main>
     <SplitHandle
-      v-if="demo"
       side="ai"
       :min="240"
       :max="dimensions.aiMax"
@@ -475,7 +498,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       @resize="change('ai', $event)"
       @reset="change('ai', 0)"
     />
-    <slot v-if="demo" />
+    <slot />
     <DownloadQueue
       v-if="demo"
       :open="queueOpen && visible"
@@ -522,6 +545,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
 @media (min-width: 861px) {
   #deskWorkspace.live-files {
     grid-template-columns: var(--tree-width) minmax(0, 1fr);
+  }
+}
+@media (min-width: 950px) {
+  #deskWorkspace.live-workspace:not(.ai-collapsed) {
+    grid-template-columns: minmax(0, 1fr) var(--desk-ai);
+  }
+  #deskWorkspace.live-workspace.live-files:not(.ai-collapsed) {
+    grid-template-columns: var(--tree-width) minmax(0, 1fr) var(--desk-ai);
+  }
+  #deskWorkspace.live-workspace.ai-collapsed :deep(.ai-panel) {
+    position: absolute;
+    visibility: hidden;
   }
 }
 @media (max-width: 860px) {

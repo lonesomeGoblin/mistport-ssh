@@ -54,3 +54,12 @@ Select **监控** (Monitor) for sample CPU, GPU, memory, disk, network and proce
 3. Use the model button below the input to select a local or API example. The badge changes with it. Choose **管理模型…** (Manage models), filter the list and add `local-demo`. Reopen the chooser to see it.
 
 Switching models keeps your conversation and sends nothing. Models and credential indicators are examples. Send, insert and execute report that no action was taken. See [data boundaries](./privacy.md).
+
+## Model requests in the desktop development build
+
+1. Sign in to an isolated test host. Open **AI 助手 → 模型管理 → 添加模型**. Enter the name of an installed Ollama chat model or select **API 提供商** and enter an OpenAI-compatible HTTPS base URL and model name. The client appends `/chat/completions` when needed. Verify who operates the endpoint. Enter keys only in the Windows credential dialog after approval.
+2. Ask “Explain file permissions” and select Send. Only this message is included by default. **关联当前终端** adds just the terminal label and username. Review the destination, model and exact body before **授权并发送**. Cancel to restore the draft. The preview expires after two minutes.
+3. To rotate an API key, select **本次重新输入** and keep the username `API-Key`. Saving requires both your opt-in in the system dialog and a successful request. Cancellation or storage failure can leave the old key in place.
+4. Insert a complete single-line shell block into the original terminal’s draft. Check the prompt, pending input, host and privileges. Select **核对执行** or **执行** to review the full command. Only **确认发送并回车** sends it with Enter. Multiline blocks and unsafe control characters have no execution action.
+
+Each request accepts up to 16 KiB including context. Start a new conversation after 32 turns. Models and chats last only for the current window. Cancellation and the 90-second timeout stop waiting. Check for processing or charges before retrying.

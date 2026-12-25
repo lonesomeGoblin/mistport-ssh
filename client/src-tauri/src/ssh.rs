@@ -72,7 +72,7 @@ fn failure(id: &str, code: &'static str) -> AppError {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 36
         && Uuid::try_parse(id)
             .is_ok_and(|value| value.get_version_num() == 4 && value.to_string() == id)

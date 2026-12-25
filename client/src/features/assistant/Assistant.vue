@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 import MpSelect from '../../ui/MpSelect.vue'
+import ChatApproval from './ChatApproval.vue'
+import ChatMessages from './ChatMessages.vue'
+import { useChat } from './useChat'
 import ModelManager from './ModelManager.vue'
 import ModelPill from './ModelPill.vue'
 import { useAssistant } from './useAssistant'
@@ -11,8 +14,28 @@ const props = defineProps<{
   user: string
   visible: boolean
   fixture: boolean
+  terminalId?: string
+  onlineTerminals: ReadonlySet<string>
+  host?: string
 }>()
-const emit = defineEmits<{ notify: [message: string] }>()
+const emit = defineEmits<{
+  notify: [message: string]
+  command: [terminalId: string, command: string, action: 'insert' | 'execute']
+}>()
+const demo = import.meta.env.MODE === 'fixture' && props.fixture
+const state = useAssistant(props.fixture)
+if (!demo) state.addConversation()
+const {
+  draft,
+  linked: context,
+  selected,
+  preview,
+  connected,
+  start,
+  approve,
+  stop,
+  remove,
+} = useChat(state, props, (message) => emit('notify', message))
 const {
   model,
   modelId,
@@ -23,14 +46,15 @@ const {
   conversationId,
   options,
   addConversation,
-  removeConversation,
-} = useAssistant(props.fixture)
+} = state
 const panel = useTemplateRef<HTMLElement>('panel')
 const composer = useTemplateRef<HTMLTextAreaElement>('composer')
 const compact = shallowRef(false)
 const managing = shallowRef(false)
-const context = shallowRef(true)
-const draft = shallowRef('')
+if (demo) context.value = true
+const locked = computed(
+  () => !!selected.value.pending && selected.value.pending.stage !== 'sending',
+)
 const source = computed(() => (model.value?.providerType === 'api' ? 'API' : '本地'))
 const parts = computed(() => conversation.value?.text.split('`') ?? [])
 const observer = new ResizeObserver(() => {
@@ -40,13 +64,10 @@ onMounted(() => {
   if (panel.value) observer.observe(panel.value)
 })
 onUnmounted(() => observer.disconnect())
-watch(conversationId, () => {
-  draft.value = ''
-})
 watch(
   () => [props.terminalName, props.user],
   () => {
-    context.value = true
+    if (demo) context.value = true
   },
 )
 watch(
@@ -60,6 +81,7 @@ function useModel(item: Model) {
   emit('notify', '已切换模型：' + item.name)
 }
 function prompt(text: string) {
+  if (locked.value) return
   draft.value = text
   composer.value?.focus()
 }
@@ -72,12 +94,7 @@ async function copy(command: string) {
   }
 }
 function unavailable(action: string) {
-  emit(
-    'notify',
-    import.meta.env.MODE === 'fixture' && props.fixture
-      ? '模拟环境，未' + action
-      : '服务尚未接入，未' + action,
-  )
+  if (demo) emit('notify', '模拟环境，未' + action)
 }
 </script>
 
@@ -185,7 +202,7 @@ function unavailable(action: string) {
         aria-label="删除会话"
         :disabled="options.length <= 1"
         :data-tooltip="options.length <= 1 ? '至少保留一个会话' : '删除会话'"
-        @click="removeConversation"
+        @click="remove"
       >
         <svg
           class="ic"
@@ -211,6 +228,14 @@ function unavailable(action: string) {
       <button
         class="ctx-clear"
         :class="{ danger: context }"
+        :disabled="!demo && (!connected || locked)"
+        :data-tooltip="
+          demo
+            ? undefined
+            : context
+              ? '本次包含终端名和用户'
+              : '仅附加终端名称和用户，不读取终端输出'
+        "
         :aria-label="context ? '清除上下文' : '关联当前终端'"
         @click="context = !context"
       >
@@ -242,7 +267,22 @@ function unavailable(action: string) {
         </svg>
       </button>
     </div>
-    <div class="ai-messages" :key="conversationId">
+    <ChatMessages
+      v-if="!demo"
+      :key="conversationId"
+      :messages="selected.messages"
+      :error="selected.error"
+      :stage="selected.pending?.stage"
+      :terminal-id
+      :host
+      :connected
+      :configured="!!model"
+      @stop="stop()"
+      @copy="copy"
+      @manage="managing = true"
+      @command="(id, line, action) => emit('command', id, line, action)"
+    />
+    <div v-else class="ai-messages" :key="'demo-' + conversationId">
       <template v-if="conversation">
         <div v-if="conversation.question" class="msg user">
           <div class="bubble">{{ conversation.question }}</div>
@@ -338,7 +378,12 @@ function unavailable(action: string) {
         class="ai-composer-input"
         ref="composer"
         v-model="draft"
-        placeholder="描述问题，或输入 / 调用命令…"
+        :style="preview ? { visibility: 'hidden' } : undefined"
+        :placeholder="demo ? '描述问题，或输入 / 调用命令…' : '输入问题，发送前可核对内容…'"
+        :readonly="locked"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
         aria-label="给 AI 助手发消息"
       ></textarea>
       <div class="composer-foot">
@@ -349,7 +394,13 @@ function unavailable(action: string) {
           @select="useModel"
           @manage="managing = true"
         />
-        <button class="send-btn" aria-label="发送" @click="unavailable('发送消息')">
+        <button
+          class="send-btn"
+          aria-label="发送"
+          :disabled="!demo && (!connected || !model || !draft.trim() || !!selected.pending)"
+          :data-tooltip="demo ? undefined : '预览并核对本次发送'"
+          @click="demo ? unavailable('发送消息') : start()"
+        >
           <svg
             class="ic"
             width="15"
@@ -366,6 +417,14 @@ function unavailable(action: string) {
         </button>
       </div>
     </div>
+    <ChatApproval
+      v-if="visible && preview"
+      :key="preview.requestId"
+      :preview
+      :api="model?.providerType === 'api'"
+      @cancel="stop()"
+      @approve="approve"
+    />
     <ModelManager
       v-if="managing"
       :active="modelId"
@@ -377,3 +436,10 @@ function unavailable(action: string) {
     />
   </aside>
 </template>
+<style scoped>
+.send-btn:disabled,
+.ctx-clear:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+</style>

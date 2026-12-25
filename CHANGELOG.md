@@ -12,4 +12,5 @@
 - 单跳登录分别核验跳板机和目标主机，转发失败后不会直连。Single-hop login verifies the gateway and destination separately. Failed forwarding never triggers a direct connection.
 - 连接中断后可从只读终端重新核验并登录，输入不会重放。Reconnect from a read-only terminal without replaying input.
 - 桌面开发版支持 SFTP v3 文件管理、文本冲突保护、进程内续传和只读 Linux 监控。The desktop development build adds SFTP v3, text conflict checks, in-process transfer recovery and read-only Linux monitoring.
+- 桌面开发版支持本机与 HTTPS 模型、逐次脱敏预览、取消请求和终端命令复核。The desktop development build adds local and HTTPS chat, redacted previews, cancellation and per-command confirmation.
 - 尚无可用安装包或自动更新。Installers and automatic updates are unavailable.

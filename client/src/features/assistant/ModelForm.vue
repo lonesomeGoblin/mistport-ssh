@@ -5,6 +5,7 @@ import { createModel, validateModel, type Model, type ModelForm } from './models
 const props = defineProps<{ models: readonly Model[]; item: Model | null }>()
 const emit = defineEmits<{ close: []; save: [model: Model] }>()
 const { item } = props
+const demo = import.meta.env.MODE === 'fixture'
 const error = shallowRef('')
 const name = useTemplateRef<HTMLInputElement>('name')
 const fields = reactive<ModelForm>({
@@ -151,12 +152,15 @@ onMounted(() => name.value?.focus())
                 maxlength="64"
                 autocomplete="off"
             /></label>
-            <label class="fld"
+            <label v-if="demo" class="fld"
               ><span class="field-label">API Key</span
               ><input class="field-input" disabled placeholder="凭据库尚未接入"
             /></label>
+            <p v-else class="add-model-source-note">
+              仅支持兼容 OpenAI 的 HTTPS 基址。授权发送后，通过 Windows 提供 API 密钥。
+            </p>
             <label class="fld full"
-              ><span class="field-label">接口地址</span
+              ><span class="field-label">{{ demo ? '接口地址' : '接口基址' }}</span
               ><input
                 class="field-input"
                 v-model="fields.endpoint"
@@ -181,9 +185,11 @@ onMounted(() => name.value?.focus())
           >
             <circle cx="12" cy="12" r="9" />
             <path d="M12 11v5M12 8h.01" /></svg
-          ><span class="add-model-source-note-text"
-            >当前仅预览本地模型配置，不连接 Ollama 服务。</span
-          >
+          ><span class="add-model-source-note-text">{{
+            demo
+              ? '当前仅预览本地模型配置，不连接 Ollama 服务。'
+              : '仅连接本机 Ollama（127.0.0.1:11434）。请填写已安装的对话模型名称。'
+          }}</span>
         </div>
         <p v-if="error" role="alert">{{ error }}</p>
       </div>

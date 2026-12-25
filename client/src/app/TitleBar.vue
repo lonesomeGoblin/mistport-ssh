@@ -129,7 +129,7 @@ defineExpose({ focusSearch })
       </button>
       <button id="createHost" class="ghost-btn" @click="emit('create')">＋ 新建连接</button>
       <button
-        v-if="fixture"
+        v-if="fixture || !home"
         class="ghost-btn ai-toggle-btn"
         :class="{ active: !aiHidden }"
         id="toggleAiPanel"

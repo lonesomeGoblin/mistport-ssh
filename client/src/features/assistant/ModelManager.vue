@@ -12,6 +12,7 @@ const emit = defineEmits<{
   save: [item: Model]
   remove: [id: string]
 }>()
+const demo = import.meta.env.MODE === 'fixture'
 const tabs = [
   { value: 'all', label: '全部模型' },
   { value: 'local', label: '本地', accessibleName: '本地模型' },
@@ -78,7 +79,8 @@ onUnmounted(() => window.removeEventListener('keydown', escape, true))
             <div class="model-head-copy">
               <div class="model-title" id="modelManagerTitle">模型管理</div>
               <div class="model-sub" id="modelManagerSub">
-                {{ models.length }} 个模型 · {{ providers }} 个提供方 · 本机优先
+                {{ models.length }} 个模型 · {{ providers }} 个提供方 ·
+                {{ demo ? '本机优先' : '仅本次窗口' }}
               </div>
             </div>
           </div>
@@ -277,7 +279,9 @@ onUnmounted(() => window.removeEventListener('keydown', escape, true))
               <path d="M12 3 5 6v5.5c0 4.2 2.8 7.8 7 9 4.2-1.2 7-4.8 7-9V6Z" />
               <path d="m9 12 2 2 4-4" />
             </svg>
-            模型配置与密钥仅保存在本机</span
+            {{
+              demo ? '模型配置与密钥仅保存在本机' : '模型配置仅在当前窗口生效，发送前需逐次授权'
+            }}</span
           >
           <button class="modal-btn" id="closeModelsFooter" @click="emit('close')">关闭</button>
         </div>

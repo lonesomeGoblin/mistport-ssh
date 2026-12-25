@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-reviewed-chat"
+description = "Prepare a bounded redacted message, consume its one-time ticket or cancel it."
+commands.allow = ["chat_prepare", "chat_send", "chat_cancel"]

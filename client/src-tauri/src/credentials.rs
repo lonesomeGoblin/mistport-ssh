@@ -84,7 +84,32 @@ fn bind(hash: &mut Sha256, profile: &Profile, key: &HostKey) -> Result<String, E
     Ok(format!("{}@{}:{}", profile.user, host, profile.port))
 }
 
+fn credential_name(kind: &str, hash: Sha256, dev: bool) -> Result<String, Error> {
+    let scope = if dev { "dev" } else { "release" };
+    let mut name = format!("MistportSSH:{kind}:v1:{scope}:");
+    for byte in hash.finalize() {
+        write!(name, "{byte:02x}").map_err(|_| Error::Invalid)?;
+    }
+    Ok(name)
+}
+
 impl Target {
+    // Separate namespace per verified HTTPS destination and model. The system
+    // prompt shows the exact scope before the user opts into persistence.
+    pub(crate) fn api(destination: &str, model: &str, dev: bool) -> Result<Self, Error> {
+        let mut hash = Sha256::new();
+        hash.update(destination.as_bytes());
+        hash.update([0]);
+        hash.update(model.as_bytes());
+        Ok(Self {
+            name: credential_name("api", hash, dev)?,
+            user: "API-Key".into(),
+            message: format!(
+                "请输入模型 API 密钥，用户名保留 API-Key\n地址  {destination}\n模型  {model}"
+            ),
+        })
+    }
+
     pub(crate) fn new(
         profile: &Profile,
         key: &HostKey,
@@ -109,13 +134,8 @@ impl Target {
             _ => return Err(Error::Invalid),
         }
 
-        let scope = if dev { "dev" } else { "release" };
-        let mut name = format!("MistportSSH:password:v1:{scope}:");
-        for byte in hash.finalize() {
-            write!(name, "{byte:02x}").map_err(|_| Error::Invalid)?;
-        }
         Ok(Self {
-            name,
+            name: credential_name("password", hash, dev)?,
             user: profile.user.clone(),
             message,
         })
