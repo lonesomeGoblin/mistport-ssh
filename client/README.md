@@ -67,7 +67,7 @@ pnpm --dir client exec tauri dev --config src-tauri/tauri.fixture.conf.json
 
 仅在授权的隔离 Windows 测试环境操作。核验后可退出，或确认登录并在新的连接上再次校验密钥。密码模式默认查找匹配的 Windows 凭据，选择「打开凭据窗口」可跳过已有记录。仅在原生窗口输入临时测试密码。主动勾选保存且认证和首个终端均成功后，才向 Windows 凭据管理器写入通用凭据。名称以 `MistportSSH:password:v1:` 开头，按开发模式、配置、登录目标和已核验指纹隔离。当前 Windows 用户下的其他程序可能读取该项。Agent 模式要求本机 OpenSSH Agent 支持会话绑定，且仅有一个 Ed25519 身份。不开启转发。
 
-首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。测试使用临时回环 SSH 服务与内存凭据替身，未验证系统凭据窗口、真实凭据读写或系统 Agent。
+首个终端接管成功时，系统在本机 SQLite 记录最近一次登录时间。收藏或改名保留时间，改绑主机、端口、用户、认证方式或跳板会清除关联时间。只核验指纹、取消登录或点击「＋」增开终端不会刷新时间。修改后可在连接中心查看最近登录日期，悬停查看本机时间。返回连接中心会保留连接，断开后仍可查看当前窗口中的历史输出。常规测试使用临时回环 SSH 服务和内存凭据替身。系统凭据窗口需单独验收。
 
 ### 通过一台跳板机连接
 
@@ -78,7 +78,7 @@ pnpm --dir client exec tauri dev --config src-tauri/tauri.fixture.conf.json
 
 Use an authorized, isolated Windows test environment. After verification, exit or confirm login. The fresh connection checks the pinned key again. **打开凭据窗口** bypasses an existing password record. Enter temporary test passwords only in the native prompt. Saving requires explicit consent, authentication and a working terminal. Generic Windows credentials use the prefix `MistportSSH:password:v1:` and are scoped to the build mode, profile, login destination and verified fingerprint. Other programs running as the same Windows user may read them. OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled.
 
-When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Tests use a loopback SSH server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+When the first terminal attaches, SQLite records the last login time locally. Renaming or favoriting preserves it. Changing the host, port, user, authentication method or jump route clears affected timestamps. Verification alone, cancellation before attachment and opening a second terminal with **+** do not update it. Hover over a date in the directory to see local time. Returning to the directory keeps the connection open. Disconnecting leaves read-only output in the window. Ordinary tests use a loopback SSH server and an in-memory credential substitute. Native prompts require a separate check.
 
 ### Connect through one jump host
 
@@ -91,6 +91,10 @@ When the first terminal attaches, SQLite records the last login time locally. Re
 原生缓冲区编解码测试仅在内存中处理随机合成值。隔离 Agent 测试用内存通道和回环服务器验证会话绑定、拒绝分支和单身份签名。均不访问现有凭据、系统 Agent 或用户密钥。
 
 Native buffer tests use random data in memory. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
+
+仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。前者在凭据库写入并清理随机测试记录。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
+
+Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The vault check writes and removes a random test record. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
 
 
 ## Windows x64 安装验收 · Installer verification

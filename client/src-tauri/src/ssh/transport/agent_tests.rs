@@ -144,15 +144,17 @@ async fn agent(
     assert_eq!(pipe.read(&mut [0]).await.unwrap(), 0);
 }
 
-async fn attempt(case: Case) -> Result<bool, ()> {
+async fn loopback(
+    expected: PublicKey,
+    authenticate: impl AsyncFnOnce(Link, AgentSessionBinding) -> Result<bool, ()>,
+) -> (Result<bool, ()>, bool) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let host = key();
     let host_key = host.public_key().clone();
-    let identity = key();
     let offered = Arc::new(AtomicBool::new(false));
     let login = Login {
-        expected: identity.public_key().clone(),
+        expected,
         offered: offered.clone(),
     };
     let server = async move {
@@ -169,27 +171,36 @@ async fn attempt(case: Case) -> Result<bool, ()> {
             algorithm: "ssh-ed25519".into(),
             fingerprint: host_key.fingerprint(HashAlg::Sha256).to_string(),
         };
-        let mut link = Link::pinned("127.0.0.1", port, pin).await.unwrap();
+        let link = Link::pinned("127.0.0.1", port, pin).await.unwrap();
         let binding = link.handle.agent_session_binding().unwrap().clone();
         assert!(binding.host_key() == host_key.to_bytes().unwrap());
         let signature = Signature::try_from(binding.signature()).unwrap();
         signature::Verifier::verify(&host_key, binding.session_id(), &signature).unwrap();
-        let (stream, pipe) = io::duplex(1024);
-        let (result, ()) = tokio::join!(
-            link.authenticate_agent("tester", AgentClient::connect(stream)),
-            agent(pipe, &binding, &identity, case),
-        );
-        result
+        authenticate(link, binding).await
     };
     let ((), result) = timeout(Duration::from_secs(5), async {
         tokio::join!(server, client)
     })
     .await
     .expect("agent login did not finish");
-    assert_eq!(
-        offered.load(Ordering::SeqCst),
-        matches!(case, Case::Single | Case::RejectSigning)
-    );
+    (result, offered.load(Ordering::SeqCst))
+}
+
+async fn attempt(case: Case) -> Result<bool, ()> {
+    let identity = key();
+    let (result, offered) = loopback(
+        identity.public_key().clone(),
+        async move |mut link, binding| {
+            let (stream, pipe) = io::duplex(1024);
+            let (result, ()) = tokio::join!(
+                link.authenticate_agent("tester", AgentClient::connect(stream)),
+                agent(pipe, &binding, &identity, case),
+            );
+            result
+        },
+    )
+    .await;
+    assert_eq!(offered, matches!(case, Case::Single | Case::RejectSigning));
     result
 }
 
@@ -216,4 +227,115 @@ async fn denied_signature_stops_without_retry() {
 #[tokio::test]
 async fn single_identity_signs_the_bound_loopback_login() {
     assert_eq!(attempt(Case::Single).await, Ok(true));
+}
+
+// The high-level client also returns an empty Vec for a failure packet.
+// Require the exact identities-answer frame with an explicit zero count.
+async fn confirms_empty(mut stream: impl AgentStream + Unpin + Send) -> bool {
+    if stream
+        .write_all(&[0, 0, 0, 1, REQUEST_IDENTITIES])
+        .await
+        .is_err()
+        || !matches!(stream.read_u32().await, Ok(5))
+    {
+        return false;
+    }
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.is_ok() && answer == [IDENTITIES_ANSWER, 0, 0, 0, 0]
+}
+
+#[tokio::test]
+async fn only_an_explicit_empty_agent_reply_counts_as_empty() {
+    for (response, expected) in [
+        (&[IDENTITIES_ANSWER, 0, 0, 0, 0][..], true),
+        (&[FAILURE], false),
+        (&[SUCCESS], false),
+        (&[IDENTITIES_ANSWER, 0, 0, 0, 0, 0], false),
+        (&[IDENTITIES_ANSWER, 0, 0, 0, 1], false),
+        (&[IDENTITIES_ANSWER, 0], false),
+    ] {
+        let (stream, mut pipe) = io::duplex(64);
+        let (empty, ()) = tokio::join!(
+            confirms_empty(stream),
+            exchange(&mut pipe, &[REQUEST_IDENTITIES], response),
+        );
+        assert_eq!(empty, expected);
+    }
+}
+
+// Only an owner push on an ephemeral Windows runner may touch its empty
+// OpenSSH service. No key file, user profile, CLI key listing or forwarding.
+#[cfg(all(windows, feature = "hosted-agent-test"))]
+#[tokio::test]
+async fn hosted_agent_loopback() {
+    use russh::keys::agent::AgentIdentity;
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_REPOSITORY", "lonesomeGoblin/mistport-ssh"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("GITHUB_REF", "refs/heads/develop"),
+        ("GITHUB_ACTOR", "lonesomeGoblin"),
+        ("GITHUB_TRIGGERING_ACTOR", "lonesomeGoblin"),
+        ("RUNNER_OS", "Windows"),
+        ("MISTPORT_AGENT_RUNNER", "github-hosted"),
+    ] {
+        assert!(
+            std::env::var(name).as_deref() == Ok(value),
+            "refusing Agent access"
+        );
+    }
+    const PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
+    let limit = Duration::from_secs(5);
+    let empty = async || match AgentClient::connect_named_pipe(PIPE).await {
+        Ok(client) => confirms_empty(client.into_inner()).await,
+        Err(_) => false,
+    };
+    assert!(
+        matches!(timeout(limit, empty()).await, Ok(true)),
+        "expected a fresh Agent"
+    );
+
+    let identity = key();
+    let public = identity.public_key().clone();
+    let install = async {
+        let mut service = AgentClient::connect_named_pipe(PIPE).await?;
+        service.add_identity(&identity, &[]).await?;
+        service.request_identities().await
+    };
+    let matches_key = matches!(timeout(limit, install).await, Ok(Ok(keys))
+        if matches!(keys.as_slice(), [AgentIdentity::PublicKey { key, .. }] if key == &public));
+    drop(identity);
+
+    // Join before asserting, including on panic or a stalled loopback. Remove
+    // only this synthetic key, even if the add acknowledgement was lost.
+    let result = if matches_key {
+        Some(
+            tokio::spawn(loopback(public.clone(), async |mut link, _| {
+                link.agent("tester").await
+            }))
+            .await,
+        )
+    } else {
+        None
+    };
+    // A timed-out operation can leave a partial frame or a late reply.
+    // Use separate new pipes for removal and the final empty-list check.
+    let removed = timeout(limit, async {
+        let mut service = AgentClient::connect_named_pipe(PIPE).await?;
+        service.remove_identity(&public).await
+    })
+    .await;
+    assert!(
+        matches!(timeout(limit, empty()).await, Ok(true)),
+        "Agent cleanup failed"
+    );
+    assert!(matches_key, "test identity was not confirmed");
+    assert!(
+        matches!(removed, Ok(Ok(()))),
+        "Agent removal was not confirmed"
+    );
+    assert!(
+        matches!(result, Some(Ok((Ok(true), true)))),
+        "bound Agent login failed"
+    );
 }

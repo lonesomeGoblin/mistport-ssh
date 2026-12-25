@@ -9,6 +9,8 @@ publish = false
 [features]
 # Only for the isolated Windows credential test on the hosted runner.
 hosted-vault-test = []
+# Disposable hosted Windows runner only. Never enable for ordinary builds.
+hosted-agent-test = []
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }

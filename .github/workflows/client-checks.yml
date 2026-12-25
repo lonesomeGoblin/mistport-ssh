@@ -123,6 +123,46 @@ jobs:
           if ($result -cnotcontains "test $case ... ok") { throw 'Missing native credential test result' }
           $result
 
+      - name: Verify a bound login with a disposable Windows OpenSSH Agent
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        timeout-minutes: 6
+        env:
+          MISTPORT_AGENT_RUNNER: ${{ runner.environment }}
+        run: |
+          if ($env:MISTPORT_AGENT_RUNNER -cne 'github-hosted') { throw 'Expected a hosted runner' }
+          $manifest = 'src-tauri/Cargo.toml'
+          cargo clippy --manifest-path $manifest --frozen --tests --features hosted-agent-test -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path $manifest --frozen --features hosted-agent-test --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $service = Get-CimInstance Win32_Service -Filter "Name='ssh-agent'"
+          $binary = [Environment]::ExpandEnvironmentVariables($service.PathName.Trim('"'))
+          $allowed = @("$env:SystemRoot\System32\OpenSSH\ssh-agent.exe", "$env:ProgramFiles\OpenSSH\ssh-agent.exe")
+          if ($binary -notin $allowed -or $service.State -ne 'Stopped' -or $service.StartMode -notin 'Disabled', 'Manual') {
+            throw 'Expected a stopped inbox OpenSSH Agent'
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $binary
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+            throw 'Unexpected Agent signature'
+          }
+          (Get-Item -LiteralPath $binary).VersionInfo.FileVersion
+          try {
+            if ($service.StartMode -eq 'Disabled') { Set-Service -Name ssh-agent -StartupType Manual }
+            Start-Service -Name ssh-agent
+            $case = 'ssh::transport::agent_tests::hosted_agent_loopback'
+            $result = cargo test --manifest-path $manifest --frozen --features hosted-agent-test $case -- --exact
+            if ($LASTEXITCODE) { throw 'Windows Agent test failed' }
+            if ($result -cnotcontains "test $case ... ok") { throw 'Missing Agent test result' }
+            $result
+          } finally {
+            try {
+              Stop-Service -Name ssh-agent -ErrorAction Stop
+            } finally {
+              if ($service.StartMode -eq 'Disabled') { Set-Service -Name ssh-agent -StartupType Disabled }
+            }
+          }
+
       - name: Build the desktop application without an installer
         env:
           CARGO_NET_OFFLINE: 'true'
