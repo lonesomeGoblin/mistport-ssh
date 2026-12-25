@@ -7,6 +7,7 @@ on:
       - 'client/**'
       - LICENSE
       - .gitattributes
+      - .gitignore
       - '.github/scripts/windows-pnpm.ps1'
       - '.github/workflows/client-checks.yml'
   pull_request:
@@ -15,6 +16,7 @@ on:
       - 'client/**'
       - LICENSE
       - .gitattributes
+      - .gitignore
       - '.github/scripts/windows-pnpm.ps1'
       - '.github/workflows/client-checks.yml'
 
@@ -49,6 +51,7 @@ jobs:
             /client/
             /LICENSE
             /.gitattributes
+            /.gitignore
             /.github/scripts/windows-pnpm.ps1
 
       - name: Set up Node.js
