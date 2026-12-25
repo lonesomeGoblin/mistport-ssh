@@ -308,6 +308,105 @@ mod tests {
         }
     }
 
+    // This test touches one random, synthetic record on a disposable runner.
+    // It is absent from normal builds, including the default test suite.
+    #[cfg(feature = "hosted-vault-test")]
+    #[test]
+    fn hosted_vault_round_trip() {
+        use windows_sys::Win32::Security::Credentials::CredDeleteW;
+
+        for (key, expected) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_REPOSITORY", "lonesomeGoblin/mistport-ssh"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("GITHUB_REF", "refs/heads/develop"),
+            ("MISTPORT_VAULT_RUNNER", "github-hosted"),
+        ] {
+            assert!(
+                std::env::var(key).as_deref() == Ok(expected),
+                "refusing vault access"
+            );
+        }
+
+        struct Cleanup {
+            name: Vec<u16>,
+            must_exist: bool,
+        }
+        impl Cleanup {
+            fn for_empty(target: &Target) -> Self {
+                assert!(target.read().unwrap().is_none());
+                Self {
+                    name: wide(&target.name),
+                    must_exist: false,
+                }
+            }
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                // SAFETY: The terminated, random name was checked empty before
+                // exercising even the paths that must never create a record.
+                if unsafe { CredDeleteW(self.name.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+                    // SAFETY: Capture this thread's last error immediately.
+                    if unsafe { GetLastError() } == ERROR_NOT_FOUND && !self.must_exist {
+                        return;
+                    }
+                    if std::thread::panicking() {
+                        eprintln!("temporary credential cleanup failed");
+                    } else {
+                        panic!("temporary credential cleanup failed");
+                    }
+                }
+            }
+        }
+
+        let destination = Target {
+            name: format!("MistportSSH:test:{}", uuid::Uuid::new_v4()),
+            ..target()
+        };
+        let input = |save| {
+            let value = Zeroizing::new(format!("雾港🌫{}", uuid::Uuid::new_v4()));
+            let units = Zeroizing::new(wide(&value));
+            destination
+                .submitted(&wide(&destination.user), &[0], &units, save)
+                .unwrap()
+        };
+        let mut cleanup = Cleanup::for_empty(&destination);
+        destination.persist(&input(false)).unwrap();
+        assert!(destination.read().unwrap().is_none());
+
+        let initial = input(true);
+        let other = Target {
+            name: format!("MistportSSH:test:{}", uuid::Uuid::new_v4()),
+            ..target()
+        };
+        let other_cleanup = Cleanup::for_empty(&other);
+        assert_eq!(other.persist(&initial), Err(Error::Invalid));
+        assert!(other.read().unwrap().is_none());
+        assert!(destination.read().unwrap().is_none());
+
+        destination.persist(&initial).unwrap();
+        cleanup.must_exist = true;
+        let stored = destination.read().unwrap().unwrap();
+        assert!(!stored.should_save());
+        assert!(stored.expose() == initial.expose());
+        let wrong_user = Target {
+            name: destination.name.clone(),
+            user: "different".into(),
+            ..target()
+        };
+        assert!(matches!(wrong_user.read(), Err(Error::Invalid)));
+
+        let updated = input(true);
+        destination.persist(&updated).unwrap();
+        let stored = destination.read().unwrap().unwrap();
+        assert!(stored.expose() == updated.expose() && stored.expose() != initial.expose());
+        assert!(other.read().unwrap().is_none());
+        drop(cleanup);
+        drop(other_cleanup);
+        assert!(destination.read().unwrap().is_none());
+        assert!(other.read().unwrap().is_none());
+    }
+
     #[test]
     fn native_generic_buffer_round_trip_does_not_touch_the_vault() {
         use windows_sys::Win32::System::Com::CoTaskMemAlloc;

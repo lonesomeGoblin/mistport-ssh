@@ -6,6 +6,10 @@ rust-version = "1.92"
 license = "Apache-2.0"
 publish = false
 
+[features]
+# Only for the isolated Windows credential test on the hosted runner.
+hosted-vault-test = []
+
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
 

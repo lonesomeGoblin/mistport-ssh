@@ -109,6 +109,20 @@ jobs:
       - name: Test native code
         run: cargo test --manifest-path src-tauri/Cargo.toml --frozen
 
+      - name: Verify native credential persistence on a disposable runner
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          MISTPORT_VAULT_RUNNER: ${{ runner.environment }}
+        run: |
+          if ($env:MISTPORT_VAULT_RUNNER -cne 'github-hosted') { throw 'Expected a hosted runner' }
+          cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --tests --features hosted-vault-test -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $case = 'credentials::windows::tests::hosted_vault_round_trip'
+          $result = cargo test --manifest-path src-tauri/Cargo.toml --frozen --features hosted-vault-test $case -- --exact
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($result -cnotcontains "test $case ... ok") { throw 'Missing native credential test result' }
+          $result
+
       - name: Build the desktop application without an installer
         env:
           CARGO_NET_OFFLINE: 'true'
