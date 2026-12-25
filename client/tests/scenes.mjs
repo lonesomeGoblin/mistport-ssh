@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import {
+  sampleAppearance,
   sampleDirectory,
   sceneIds,
   sceneSize,
@@ -26,6 +27,7 @@ try {
     const host = page.getByRole('main').getByRole('button', { name: /^prod-web-01 / })
     try {
       await page.addInitScript(sampleDirectory)
+      if (id === 'S01') await page.addInitScript(sampleAppearance)
       await page.goto(site.url)
       await host.waitFor()
       assert.equal(

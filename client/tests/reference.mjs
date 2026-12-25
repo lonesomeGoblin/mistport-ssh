@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import {
+  sampleAppearance,
   sampleDirectory,
   sceneIds,
   sceneSize,
@@ -20,6 +21,7 @@ for await (const { id, browser } of sceneBrowsers(['interaction', ...sceneIds]))
   const { page, context, errors } = await isolated(browser, url, sceneSize(id))
   try {
     if (id !== 'interaction') await page.addInitScript(sampleDirectory)
+    if (id === 'S01') await page.addInitScript(sampleAppearance)
     await page.goto(url)
     if (id === 'S01') await openAppearance(page)
     if (id === 'W10') await page.keyboard.press('Home')

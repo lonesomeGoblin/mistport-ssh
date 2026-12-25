@@ -26,9 +26,9 @@ The sample server uses port 1421 and writes to `dist-fixture`. The default serve
 
 Each scene starts a fresh Edge process with software rendering. The directory and workbench use full rasterization. The settings drawer uses default rasterization after clicking the theme button. Both sides use the same preset for each scene. Each of two consecutive runs must match every original image exactly.
 
-静态采集按冷启动对齐详情过渡。首次展开从 49.955 ms 起每 33.28 ms 采样，后续展开等待末态。该时间线能复现裁剪边缘的文本绘制，历史帧时间未知。闪烁光标与队列高光在 849 ms 对齐。正常速度的交互另测。仅维护者用 `node client/tests/reference.mjs <run-directory>`，须先验证私有输入与动作清单。脚本逐项打开该目录下按清单生成的 `reference/<id>.html`，除 S01 通过 D01 初始页真实点击主题外，沿用原型导出的同步点击，另运行 `reference/interaction.html`。不要加载外部提供的页面或清单。
+静态采集按冷启动对齐详情过渡。首次展开从 49.955 ms 起每 33.28 ms 采样，后续展开等待末态。该时间线能复现裁剪边缘的文本绘制。S01 在原型和客户端都将隐藏设置页签指示器的冷启动过渡暂停在 100 ms 进度，点击「主题」时恢复，等全部有限过渡结束后截图。100 ms 指动画进度，页面加载到点击的实际耗时可以不同。两处均为复现时序，历史帧时间未知。闪烁光标与队列高光在 849 ms 对齐。正常速度的交互另测。仅维护者用 `node client/tests/reference.mjs <run-directory>`，须先验证私有输入与动作清单。脚本逐项打开该目录下按清单生成的 `reference/<id>.html`，除 S01 通过 D01 初始页真实点击主题外，沿用原型导出的同步点击，另运行 `reference/interaction.html`。不要加载外部提供的页面或清单。
 
-The static capture uses an equivalent cold-start transition clock. It does not establish the original frame rate. Run the normal-speed behavior suite separately. The optional reference driver requires a verified local export and its reviewed manifest, both kept outside public source control.
+Static captures use a common cold-start timeline. In S01 both drivers pause the hidden settings tab indicator 100 ms into its transition, resume it on the theme button click, then wait for all finite transitions to finish. The offset measures animation progress. Original frame times are unknown. Run the normal-speed behavior suite separately. The optional reference driver requires a verified local export and its reviewed manifest, both kept outside public source control.
 
 分发前端产物时应同时保留构建生成的 `THIRD-PARTY.txt` 和 `THIRD-PARTY-css-render.txt`。后者收录三个 css-render 包在 npm 归档中缺失的上游许可正文。原生依赖的分发清单另行核验。
 

@@ -105,9 +105,50 @@ export function sceneSize(id) {
   return id === 'D05' ? [390, 844] : id === 'W09' ? [1024, 768] : [1440, 900]
 }
 
+// The hidden settings indicator starts transitioning during the first layout.
+// Keep the real click aligned to the same point on both cold-start timelines.
+// Let all transitions run to completion. The original frame times are unknown.
+export function sampleAppearance() {
+  const transitions = new Set()
+  function hold(event) {
+    if (!event.target.matches('#themeDrawer .ui-tabs-indicator')) return
+    for (const animation of event.target.getAnimations()) {
+      if (!(animation instanceof CSSTransition)) continue
+      animation.pause()
+      animation.currentTime = 100
+      transitions.add(animation)
+    }
+  }
+  window.addEventListener('transitionrun', hold)
+  window.addEventListener(
+    'click',
+    () => {
+      window.removeEventListener('transitionrun', hold)
+      for (const animation of transitions) {
+        if (animation.playState === 'paused') animation.play()
+      }
+      transitions.clear()
+    },
+    { capture: true, once: true },
+  )
+}
+
 export async function openAppearance(page) {
+  await page.waitForFunction(() => {
+    const indicator = document.querySelector('#themeDrawer .ui-tabs-indicator')
+    const held = indicator?.getAnimations().filter((a) => a.playState === 'paused')
+    return ['opacity', 'width', 'transform'].every((p) =>
+      held?.some((a) => a.transitionProperty === p && a.currentTime === 100),
+    )
+  })
   await page.getByRole('button', { name: '主题', exact: true }).click()
   await page.getByRole('tab', { name: '外观与主题' }).waitFor()
+  assert.equal(
+    await page.evaluate(() =>
+      document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'paused'),
+    ),
+    false,
+  )
   await settled(page)
 }
 
