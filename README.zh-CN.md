@@ -2,7 +2,11 @@
 
 [English](README.en.md) · [快速开始](website/start.md) · [工作台手册](website/manual.md) · [安全与隐私](website/privacy.md)
 
-Mistport SSH 是面向 Windows 的桌面 SSH 客户端项目。当前可以离线试用连接中心、终端标签、文件草稿、传输队列、监控布局和模型选择。普通桌面开发版可核对直连主机的 Ed25519 指纹，并在单独确认登录后打开多个 SSH 终端。仅限获授权的隔离测试环境。Windows 凭据和 Agent 尚待实机验证。普通桌面开发版已接入 [SFTP 文件操作、传输与 Linux 监控](website/manual.md)。桌面开发版支持逐次授权的本机模型和 HTTPS 对话。暂无安装包。
+雾港 SSH 是面向 Windows 的桌面 SSH 客户端。你可以离线试用连接中心、工作台、文件草稿和模型选择。**目前没有官方安装包或自动更新。**
+
+桌面开发版支持直连和单跳 SSH、分别核验跳板机和目标主机的 Ed25519 指纹、多终端、[SFTP 文件管理与 Linux 监控](website/manual.md)。使用本机模型或 HTTPS 接口前，可以逐次检查并授权发送的内容。
+
+仅在获授权的隔离环境中使用测试数据。[Windows x64 构建指南](client/README.md)提供未签名 NSIS 测试包的构建与核验步骤。Windows 原生凭据和系统 Agent 仍待端到端验证。
 
 ## 运行离线样例
 

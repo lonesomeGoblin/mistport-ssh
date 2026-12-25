@@ -13,4 +13,5 @@
 - 连接中断后可从只读终端重新核验并登录，输入不会重放。Reconnect from a read-only terminal without replaying input.
 - 桌面开发版支持 SFTP v3 文件管理、文本冲突保护、进程内续传和只读 Linux 监控。The desktop development build adds SFTP v3, text conflict checks, in-process transfer recovery and read-only Linux monitoring.
 - 桌面开发版支持本机与 HTTPS 模型、逐次脱敏预览、取消请求和终端命令复核。The desktop development build adds local and HTTPS chat, redacted previews, cancellation and per-command confirmation.
-- 尚无可用安装包或自动更新。Installers and automatic updates are unavailable.
+- 新增 Windows x64 当前用户安装测试与随包许可核验，包含原生依赖清单。Added per-user Windows x64 installation tests and checks for packaged notices and the native dependency inventory.
+- 尚无官方安装包或自动更新。No official installers or automatic updates are available.

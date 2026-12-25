@@ -2,7 +2,11 @@
 
 [简体中文](README.zh-CN.md) · [Quick start](website/en/start.md) · [Workbench](website/en/manual.md) · [Privacy](website/en/privacy.md)
 
-Mistport SSH is a Windows-first desktop client in development. Explore the host directory, terminal tabs, file drafts, transfer queue, monitoring layout and model picker with offline sample data. The desktop development build checks Ed25519 host keys and opens multiple SSH terminals after separate login confirmation. Use only authorized, isolated test hosts. Native Windows credentials and Agent integration still need end-to-end verification. The desktop development build includes [SFTP files, transfers and Linux monitoring](website/en/manual.md). The desktop development build supports local and HTTPS chat with per-request consent. Installers are pending.
+Mistport SSH is a Windows-first desktop SSH client. Try the host directory, workbench, file drafts and model picker offline. **There is no official installer or automatic update yet.**
+
+The desktop development build supports direct and single-hop SSH, separate Ed25519 fingerprint checks for the gateway and destination, multiple terminals, [SFTP and Linux monitoring](website/en/manual.md). Review and authorize each request before sending data to a local model or HTTPS endpoint.
+
+Use synthetic data in an authorized, isolated environment. The [Windows x64 build guide](client/README.md) covers building and checking unsigned NSIS test installers. Native Windows credentials and the system Agent still need end-to-end verification.
 
 ## Try the sample workspace
 
