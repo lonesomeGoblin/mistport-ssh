@@ -23,7 +23,7 @@ Login is a separate action. A fresh connection checks the pinned key again befor
 
 OpenSSH Agent must support session binding and hold exactly one Ed25519 identity. Forwarding is disabled. For a single hop, the gateway resolves the destination and can see its address and port. The client verifies the destination independently inside the forwarded connection. Cancelling that check leaves the accepted gateway fingerprint in place. The destination password is also bound to the gateway identity. The two passwords are saved separately. If the second write fails, the first stays in the Windows credential store.
 
-Integration tests used a loopback server and an in-memory credential substitute. Native prompts, system credential storage and the real Agent remain unverified.
+Routine tests use a loopback service and an in-memory credential substitute. Separate tests on disposable Windows runners wrote, read and removed random credentials. The system OpenSSH Agent started with no identities. The test added one temporary Ed25519 key, bound the login to a verified loopback SSH session, then removed the key and confirmed the list was empty. The native password prompt still needs a separate test.
 
 Choose **私钥** (private key) or **证书** (certificate) in the desktop build. After host verification, choose **选择文件并登录** and select a local OpenSSH Ed25519 private key in the system dialog. Certificate mode also requires a matching OpenSSH user certificate signed by an Ed25519 issuer. Invalid or refused certificates stop login without a plain-key retry. The app uses the passphrase once and saves no path, private key or passphrase. Select the files again for each connection.
 

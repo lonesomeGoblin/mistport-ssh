@@ -6,7 +6,7 @@
 
 桌面开发版支持直连和单跳 SSH、分别核验跳板机和目标主机的 Ed25519 指纹、多终端、[SFTP 文件管理与 Linux 监控](website/manual.md)。使用本机模型或 HTTPS 接口前，可以逐次检查并授权发送的内容。
 
-仅在获授权的隔离环境中使用测试数据。[Windows x64 构建指南](client/README.md)提供未签名 NSIS 测试包的构建与核验步骤。Windows 原生凭据和系统 Agent 仍待端到端验证。
+仅在获授权的隔离环境中使用测试数据。[Windows x64 构建指南](client/README.md)提供未签名 NSIS 测试包的构建与核验步骤。Windows 托管机已验证凭据库读写、清理和系统 OpenSSH Agent 的会话绑定登录。原生密码窗口仍待单独验收。
 
 ## 运行离线样例
 

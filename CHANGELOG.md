@@ -6,7 +6,8 @@
 - 桌面主机库可保存连接配置、收藏和单跳关系，阻止过期写入。The desktop inventory persists profiles, favorites and single-hop routes and rejects stale edits.
 - 新增中英文开发手册与本地全文搜索。Added bilingual preview guides and local search.
 - 普通桌面版可核对直连主机的 Ed25519 指纹，密钥变化时阻断。Desktop users can verify Ed25519 host identities. Changed keys are blocked.
-- Windows 开发版增加直连登录和多终端。原生凭据与 Agent 待实机验证。The Windows development build adds direct SSH login and multiple terminals. Native credentials and Agent verification are pending.
+- Windows 开发版支持直连登录和多终端。Windows 托管机已验证凭据库读写、清理和系统 OpenSSH Agent 的会话绑定登录。原生密码窗口仍待单独验收。
+- The Windows development build supports direct SSH login and multiple terminals. Disposable Windows runners verified credential storage, retrieval and cleanup, plus session-bound login through the system OpenSSH Agent. The native password prompt still needs a separate test.
 - 首个终端接管后在本机记录最近登录时间，主机库事务迁移至 v3。The first terminal attachment records the latest login locally. The inventory migrates to schema v3 in a transaction.
 - 主机库 v4 增加 OpenSSH Ed25519 私钥与用户证书登录。Inventory v4 adds OpenSSH Ed25519 key and user certificate login.
 - 单跳登录分别核验跳板机和目标主机，转发失败后不会直连。Single-hop login verifies the gateway and destination separately. Failed forwarding never triggers a direct connection.

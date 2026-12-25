@@ -6,7 +6,7 @@ Mistport SSH is a Windows-first desktop SSH client. Try the host directory, work
 
 The desktop development build supports direct and single-hop SSH, separate Ed25519 fingerprint checks for the gateway and destination, multiple terminals, [SFTP and Linux monitoring](website/en/manual.md). Review and authorize each request before sending data to a local model or HTTPS endpoint.
 
-Use synthetic data in an authorized, isolated environment. The [Windows x64 build guide](client/README.md) covers building and checking unsigned NSIS test installers. Native Windows credentials and the system Agent still need end-to-end verification.
+Use synthetic data in an authorized, isolated environment. The [Windows x64 build guide](client/README.md) covers building and checking unsigned NSIS test installers. Disposable Windows runners verified credential storage, retrieval and cleanup, plus session-bound login through the system OpenSSH Agent. The native password prompt still needs a separate test.
 
 ## Try the sample workspace
 

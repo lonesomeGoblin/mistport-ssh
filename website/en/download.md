@@ -19,6 +19,14 @@ The tests used the same application code with two version numbers and a separate
 
 The upgrade preserved the host inventory. Setup blocked an in-place downgrade. For rollback, the test closed the app, uninstalled the newer build while keeping data, and reinstalled the verified older test package. Database hashes matched before and after each operation.
 
-**Rollback across database schema versions still needs verification.** For example, older builds cannot read the v4 inventory. Before a test upgrade, finish transfers, save drafts, close all windows and back up the test directory. For recovery, use a separate copy of a backup compatible with the older build and preserve the newer data. Uninstalling leaves Windows credentials in place.
+### When an older build cannot open the inventory
+
+**Back up before upgrading.** Finish transfers, save drafts and close every window. Copy the entire test data directory and record the application version. Protect the backup because it contains hostnames, account names and trust records.
+
+1. If the older build reports that it cannot read the inventory, exit and preserve the newer data directory separately.
+2. Restore a copy of the pre-upgrade backup compatible with the older build. Keep the original backup. The copy will lack any profiles and trust decisions made after the upgrade.
+3. Restart and check the hosts, favorites, recent logins and fingerprints. Uninstalling leaves Windows credentials intact. Verify the destination and account before connecting.
+
+In isolated tests, the installed app upgraded v1, v2 and v3 inventories to v4. A build from historical v3 source refused to open the v4 database and left it unchanged. Restoring the v3 backup made all nine profiles readable again. Recovery requires a backup. Reverse schema migration is unsupported.
 
 Before release, each official asset needs a verified origin, version, SHA-256 and signing status. Isolated testing must cover installation, restart, configuration migration, rollback to a verified version and uninstall. Never test unofficial packages with real credentials. See the [changelog](./changes.md).
