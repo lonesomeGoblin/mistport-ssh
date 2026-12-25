@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue'
+import { createRemoteDrafts } from '../features/files/remoteFiles'
+import DownloadQueue from '../features/transfers/DownloadQueue.vue'
+import { useLiveQueue } from '../features/transfers/liveQueue'
 import LoginDialog from '../features/trust/LoginDialog.vue'
 import { matchesRoute, useLiveSessions, type Address } from '../domain/liveSessions'
 import type { Host } from '../domain/types'
@@ -11,6 +14,7 @@ import Directory from '../features/directory/Directory.vue'
 import Workbench from '../features/workbench/Workbench.vue'
 import Assistant from '../features/assistant/Assistant.vue'
 import Appearance from '../features/appearance/Appearance.vue'
+import ExitReview from './ExitReview.vue'
 import TitleBar from './TitleBar.vue'
 import StatusBar from './StatusBar.vue'
 import OverlayHost from './OverlayHost.vue'
@@ -36,6 +40,15 @@ const modal = shallowRef(false)
 const settings = shallowRef(false)
 const queue = shallowRef(false)
 const pending = shallowRef(0)
+const drafts = createRemoteDrafts()
+const transfers = useLiveQueue(
+  () => tabs.value,
+  toast,
+  () => {
+    if (unlocked.value && !home.value) queue.value = true
+  },
+  (sessionId, path) => desk.value?.uploaded(sessionId, path),
+)
 const aiHidden = shallowRef(innerWidth < 950)
 const theme = shallowRef('冷夜极光')
 const folder = shallowRef<string>()
@@ -173,7 +186,7 @@ onUnmounted(() => {
       :has-tabs="tabs.length > 0"
       :stopped="active?.stopped"
       @resume="home = false"
-      :pending
+      :pending="fixture ? pending : transfers.pending.value"
       :ai-hidden="aiHidden"
       :queued="queue"
       @home="goHome"
@@ -187,6 +200,8 @@ onUnmounted(() => {
       v-if="active"
       ref="desk"
       :tabs
+      :drafts
+      @transfer="transfers.enqueue"
       :recovery="live.recovery.value?.kind"
       :active
       :fixture
@@ -240,6 +255,25 @@ onUnmounted(() => {
       :theme
     />
   </div>
+  <DownloadQueue
+    v-if="!fixture"
+    live
+    :open="queue && unlocked && !home"
+    :tasks="transfers.tasks.value"
+    :pending="transfers.pending.value"
+    :host="active?.host.name ?? '本地工作区'"
+    @close="queue = false"
+    @toggle="transfers.toggle"
+    @remove="transfers.remove"
+    @abandon="transfers.abandon"
+    @clear="transfers.clear"
+  />
+  <ExitReview
+    v-if="!fixture"
+    :dirty="drafts.dirty"
+    :pending="transfers.pending.value"
+    @notify="toast"
+  />
   <Appearance
     :open="settings"
     :fixture

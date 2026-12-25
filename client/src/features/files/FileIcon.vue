@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import type { Entry } from './workspace'
 
-const { item, tree } = defineProps<{ item: Entry; tree?: boolean }>()
+type IconItem =
+  Pick<Entry, 'name' | 'saved'> | { name: string; kind: 'directory' | 'file' | 'other' }
+const { item, tree } = defineProps<{ item: IconItem; tree?: boolean }>()
 const kind = computed(() => {
-  if (item.saved === null) return 'folder'
+  if ('kind' in item ? item.kind === 'directory' : item.saved === null) return 'folder'
   if (item.name === '.env') return 'env'
   if (item.name.endsWith('.lock') || item.name === '.package-lock.json') return 'lock'
   if (item.name.endsWith('.json')) return 'json'

@@ -36,15 +36,67 @@ struct Terminal {
     stop: watch::Sender<()>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct Endpoint {
+    id: String,
+    user: String,
+    host: String,
+    port: String,
+    auth: String,
+    key: String,
+    cert: String,
+}
+impl From<&crate::profiles::Profile> for Endpoint {
+    fn from(p: &crate::profiles::Profile) -> Self {
+        Self {
+            id: p.id.clone(),
+            user: p.user.clone(),
+            host: p.host.clone(),
+            port: p.port.clone(),
+            auth: p.auth.clone(),
+            key: p.key.clone(),
+            cert: p.cert.clone(),
+        }
+    }
+}
+// Display edits and the optimistic database version must not orphan a job.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct SessionIdentity {
+    endpoints: Vec<Endpoint>,
+    keys: Vec<crate::profiles::HostKey>,
+}
 struct Session {
+    identity: Option<SessionIdentity>,
+    transfers: Arc<tokio::sync::Semaphore>,
+    sampling: Arc<tokio::sync::Semaphore>,
     host_id: String,
     link: Arc<Link>,
     terminals: HashMap<String, Terminal>,
     opening: Arc<tokio::sync::Semaphore>,
+    browsing: Arc<tokio::sync::Semaphore>,
     stop: watch::Sender<()>,
 }
 
-#[derive(Default)]
+pub(super) enum Purpose {
+    Terminal,
+    Browse,
+    Transfer,
+    Monitor,
+}
+
+pub(super) struct Reservation {
+    link: Arc<Link>,
+    stop: watch::Receiver<()>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+pub(super) struct SessionChannel {
+    pub(super) channel: russh::Channel<client::Msg>,
+    pub(super) stop: watch::Receiver<()>,
+    pub(super) permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+#[derive(Default, Clone)]
 pub(crate) struct Sessions(Arc<Mutex<HashMap<String, Session>>>);
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -73,7 +125,7 @@ pub(crate) enum Data {
     },
 }
 
-async fn success(channel: &mut russh::Channel<client::Msg>) -> Result<(), ()> {
+pub(super) async fn success(channel: &mut russh::Channel<client::Msg>) -> Result<(), ()> {
     loop {
         match channel.wait().await {
             Some(ChannelMsg::Success) => return Ok(()),
@@ -139,10 +191,14 @@ impl Sessions {
         pool.insert(
             session_id.clone(),
             Session {
+                identity: None,
+                transfers: Arc::new(tokio::sync::Semaphore::new(2)),
+                sampling: Arc::new(tokio::sync::Semaphore::new(1)),
                 host_id,
                 link: Arc::new(link),
                 terminals,
                 opening: Arc::new(tokio::sync::Semaphore::new(1)),
+                browsing: Arc::new(tokio::sync::Semaphore::new(1)),
                 stop: watch::channel(()).0,
             },
         );
@@ -171,10 +227,24 @@ impl Sessions {
     // Only the initial PTY carries the validated login snapshot. A cancelled
     // or unclaimed address must not update the recent-connections list.
     pub(super) fn pending_login(&self, address: &Address, profile: Route) -> Result<(), AppError> {
-        self.with(address, |terminal| {
-            terminal.pending_login = Some(profile);
-            Some(())
-        })
+        let mut pool = self.0.lock().map_err(|_| address.error())?;
+        let session = pool
+            .get_mut(&address.session_id)
+            .ok_or_else(|| address.error())?;
+        let term = session
+            .terminals
+            .get_mut(&address.terminal_id)
+            .ok_or_else(|| address.error())?;
+        let endpoints = std::iter::once(&profile.target)
+            .chain(profile.jump.iter())
+            .map(Endpoint::from)
+            .collect();
+        session.identity = Some(SessionIdentity {
+            endpoints,
+            keys: session.link.pinned_keys.clone(),
+        });
+        term.pending_login = Some(profile);
+        Ok(())
     }
 
     pub(super) fn remove(&self, address: &Address) -> Option<Arc<Write>> {
@@ -214,23 +284,69 @@ impl Sessions {
         });
     }
 
-    async fn add(&self, session_id: String) -> Result<Address, ()> {
-        let (link, permit, mut stop) = {
+    pub(crate) fn identity(&self, id: &str) -> Option<SessionIdentity> {
+        let pool = self.0.lock().ok()?;
+        let session = pool.get(id)?;
+        if !session.terminals.values().any(|t| t.output.is_none()) {
+            return None;
+        }
+        session.identity.clone()
+    }
+
+    pub(super) async fn open_channel(
+        &self,
+        session_id: &str,
+        purpose: Purpose,
+    ) -> Result<SessionChannel, ()> {
+        self.reserve(session_id, purpose).await?.open().await
+    }
+
+    pub(super) async fn reserve(
+        &self,
+        session_id: &str,
+        purpose: Purpose,
+    ) -> Result<Reservation, ()> {
+        let (link, slots, mut stop) = {
             let pool = self.0.lock().map_err(|_| ())?;
-            let session = pool.get(&session_id).ok_or(())?;
-            if session.terminals.len() >= LIMIT {
-                return Err(());
-            }
-            let permit = session
-                .opening
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| ())?;
-            (session.link.clone(), permit, session.stop.subscribe())
+            let session = pool.get(session_id).ok_or(())?;
+            let claimed = session.identity.is_some()
+                && session.terminals.values().any(|t| t.output.is_none());
+            let slots = match purpose {
+                Purpose::Terminal if session.terminals.len() < LIMIT => &session.opening,
+                // No file operations on an unclaimed or already disconnected login.
+                Purpose::Browse if claimed => &session.browsing,
+                Purpose::Transfer if claimed => &session.transfers,
+                Purpose::Monitor if claimed => &session.sampling,
+                _ => return Err(()),
+            };
+            (
+                session.link.clone(),
+                slots.clone(),
+                session.stop.subscribe(),
+            )
         };
+        let permit = match purpose {
+            Purpose::Transfer => tokio::select! {
+                biased;
+                _=stop.changed()=>return Err(()),
+                permit=slots.acquire_owned()=>permit.map_err(|_|())?,
+            },
+            _ => slots.try_acquire_owned().map_err(|_| ())?,
+        };
+        Ok(Reservation { link, stop, permit })
+    }
+}
+
+impl Reservation {
+    pub(super) async fn open(self) -> Result<SessionChannel, ()> {
+        let Self {
+            link,
+            mut stop,
+            permit,
+        } = self;
         // SSH channel-open has no cancellation packet. If the user-facing
         // deadline passes, drain and close a late response instead of losing
-        // its ID. At most one open per session may be outstanding.
+        // its ID. Each purpose holds a separate permit until cleanup.
         let mut pending = Box::pin(async move { link.session().await });
         let channel = tokio::select! {
             _=stop.changed()=>return Err(()),
@@ -250,7 +366,26 @@ impl Sessions {
                 }
             }
         };
-        let term = initialize(channel).await?;
+        Ok(SessionChannel {
+            channel,
+            stop,
+            permit,
+        })
+    }
+}
+
+impl Sessions {
+    async fn add(&self, session_id: String) -> Result<Address, ()> {
+        let SessionChannel {
+            channel,
+            mut stop,
+            permit: _permit,
+        } = self.open_channel(&session_id, Purpose::Terminal).await?;
+        let term = tokio::select! {
+            biased;
+            _=stop.changed()=>return Err(()),
+            result=initialize(channel)=>result?,
+        };
         let terminal_id = Uuid::new_v4().to_string();
         let mut pool = self.0.lock().map_err(|_| ())?;
         let session = pool.get_mut(&session_id).ok_or(())?;

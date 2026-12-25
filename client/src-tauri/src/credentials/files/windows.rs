@@ -26,7 +26,7 @@ use zeroize::Zeroizing;
 const MAX_UNITS: usize = 32_768;
 const MAX_BYTES: usize = 256 * 1024;
 
-fn local_path(name: &str) -> Result<&Path, Error> {
+pub(crate) fn local_path(name: &str) -> Result<&Path, Error> {
     let path = Path::new(name);
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return Err(Error::Invalid);
@@ -68,7 +68,7 @@ fn local_path(name: &str) -> Result<&Path, Error> {
     Ok(path)
 }
 
-fn check_handle(file: &File, path: &Path) -> Result<(), Error> {
+pub(crate) fn check_handle(file: &File, path: &Path) -> Result<(), Error> {
     let handle = file.as_raw_handle();
     let mut name = vec![0u16; MAX_UNITS];
     // SAFETY: the file remains open and the buffer capacity is in UTF-16 units.

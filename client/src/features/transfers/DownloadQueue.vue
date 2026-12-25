@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, shallowRef, useTemplateRef } from 'vue'
+import type { LiveTransfer } from './liveQueue'
 import type { Transfer } from './queue'
 const {
   tasks,
@@ -8,20 +9,47 @@ const {
   host,
   directory = 'Downloads',
 } = defineProps<{
-  tasks: Transfer[]
+  live?: boolean
+  tasks: (Transfer | LiveTransfer)[]
   open: boolean
   pending: number
   host: string
   directory?: string
 }>()
-const emit = defineEmits<{ close: []; toggle: [id: number]; remove: [id: number]; clear: [] }>()
-const labels = { downloading: '下载中', queued: '等待中', paused: '已暂停', done: '已完成' }
+const emit = defineEmits<{
+  close: []
+  toggle: [id: number]
+  remove: [id: number]
+  abandon: [id: number]
+  clear: []
+}>()
+const selected = shallowRef<LiveTransfer>()
+const confirm = useTemplateRef('confirm')
+function review(task: LiveTransfer) {
+  selected.value = task
+  confirm.value?.showModal()
+}
+function canCancel(task: Transfer | LiveTransfer) {
+  return 'direction' in task && !['done', 'cancelled', 'failed'].includes(task.status)
+}
+const labels = {
+  failed: '失败',
+  cancelled: '已取消',
+  downloading: '下载中',
+  queued: '等待中',
+  paused: '已暂停',
+  done: '已完成',
+}
 const source = computed(() => {
   const hosts = new Set(tasks.map((task) => task.host))
   return hosts.size > 1 ? '多个主机' : (tasks[0]?.host ?? host)
 })
 function outside(event: PointerEvent) {
-  if (event.target instanceof Element && !event.target.closest('#queuePanel,#openQueue'))
+  if (
+    !confirm.value?.open &&
+    event.target instanceof Element &&
+    !event.target.closest('#queuePanel,#openQueue')
+  )
     emit('close')
 }
 function close() {
@@ -29,7 +57,7 @@ function close() {
   document.getElementById('openQueue')?.focus({ preventScroll: true })
 }
 function escape(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !event.defaultPrevented) {
+  if (!confirm.value?.open && event.key === 'Escape' && !event.defaultPrevented) {
     event.preventDefault()
     close()
   }
@@ -56,7 +84,7 @@ watch(
       id="queuePanel"
       :aria-hidden="!open"
       :inert="!open"
-      aria-label="下载队列"
+      :aria-label="live ? '传输队列' : '下载队列'"
     >
       <div class="queue-head">
         <div class="queue-head-title">
@@ -76,16 +104,17 @@ watch(
           ></span>
           <div class="queue-head-copy">
             <div class="queue-title">
-              下载队列 <span class="queue-count" id="queueCount">{{ pending }}</span>
+              {{ live ? '传输队列' : '下载队列' }}
+              <span class="queue-count" id="queueCount">{{ pending }}</span>
             </div>
-            <div class="queue-sub">{{ source }} · 下载到本机</div>
+            <div class="queue-sub">{{ source }} · {{ live ? 'SFTP' : '下载到本机' }}</div>
           </div>
         </div>
         <button
           class="icon-btn"
           id="closeQueue"
           type="button"
-          aria-label="关闭下载队列"
+          :aria-label="live ? '关闭传输队列' : '关闭下载队列'"
           @click="close"
         >
           <svg
@@ -117,7 +146,9 @@ watch(
               stroke-linejoin="round"
             >
               <path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></svg></span
-          ><b>暂无下载任务</b><span>在文件上右键并选择「下载」即可加入队列</span>
+          ><b>{{ live ? '暂无传输任务' : '暂无下载任务' }}</b
+          ><span v-if="live">在文件视图选择上传，或右键文件下载</span
+          ><span v-else>在文件上右键并选择「下载」即可加入队列</span>
         </div>
         <div v-for="task in tasks" :key="task.id" class="queue-item" :data-status="task.status">
           <span class="queue-item-ic" :class="{ folder: task.folder }">
@@ -146,27 +177,45 @@ watch(
           </span>
           <div class="queue-main">
             <div class="queue-row1">
-              <span class="queue-name">{{ task.name }}</span><span class="queue-status">{{
-                labels[task.status]
+              <span class="queue-name"
+                >{{ 'direction' in task ? (task.direction === 'upload' ? '↑ ' : '↓ ') : ''
+                }}{{ task.name }}</span
+              ><span class="queue-status">{{
+                'direction' in task && task.direction === 'upload' && task.status === 'downloading'
+                  ? '上传中'
+                  : labels[task.status]
               }}</span>
             </div>
-            <div class="queue-path">{{ task.host }} · {{ task.path }}</div>
+            <div class="queue-path" :title="live ? task.host + ' · ' + task.path : undefined">
+              {{ task.host }} · {{ task.path }}
+            </div>
+            <div v-if="'message' in task && task.status !== 'done'" class="transfer-note">
+              {{ task.message }}
+              <button
+                v-if="task.direction === 'upload' && task.status === 'paused'"
+                type="button"
+                class="text-btn danger"
+                @click="review(task)"
+              >
+                放弃上传
+              </button>
+            </div>
             <div class="queue-track">
               <span class="queue-fill" :style="{ width: task.progress + '%' }"></span>
             </div>
             <div class="queue-row2">
-              <span class="queue-size">{{ task.size }}</span><span class="queue-pct"
-                >{{ Math.round(task.progress) }}%</span
-              >
+              <span class="queue-size">{{ task.size }}</span><span class="queue-pct">{{
+                'unknownSize' in task && task.unknownSize ? '—' : Math.round(task.progress) + '%'
+              }}</span>
             </div>
           </div>
           <div class="queue-actions">
             <button
-              v-if="task.status === 'downloading'"
+              v-if="task.status === 'downloading' || (live && task.status === 'queued')"
               class="queue-btn"
               type="button"
-              data-tooltip="暂停下载"
-              aria-label="暂停下载"
+              :data-tooltip="live ? '暂停传输' : '暂停下载'"
+              :aria-label="live ? '暂停传输' : '暂停下载'"
               @click="emit('toggle', task.id)"
             >
               <svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
@@ -178,8 +227,8 @@ watch(
               v-if="task.status === 'paused'"
               class="queue-btn"
               type="button"
-              data-tooltip="继续下载"
-              aria-label="继续下载"
+              :data-tooltip="live ? '继续传输' : '继续下载'"
+              :aria-label="live ? '继续传输' : '继续下载'"
               @click="emit('toggle', task.id)"
             >
               <svg class="ic" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
@@ -189,8 +238,8 @@ watch(
             <button
               class="queue-btn danger"
               type="button"
-              data-tooltip="移出队列"
-              aria-label="移出队列"
+              :data-tooltip="canCancel(task) ? '取消传输' : '移出队列'"
+              :aria-label="canCancel(task) ? '取消传输' : '移出队列'"
               @click="emit('remove', task.id)"
             >
               <svg
@@ -210,7 +259,9 @@ watch(
         </div>
       </div>
       <div class="queue-foot">
-        <span class="queue-save-dir" id="queueSaveDir">保存到 · {{ directory }}</span>
+        <span class="queue-save-dir" id="queueSaveDir">{{
+          live ? '本机路径由系统对话框选择' : '保存到 · ' + directory
+        }}</span>
         <button
           class="text-btn danger"
           id="queueClearDone"
@@ -218,9 +269,69 @@ watch(
           :disabled="tasks.length === pending"
           @click="emit('clear')"
         >
-          清除已完成
+          {{ live ? '清除已结束' : '清除已完成' }}
         </button>
       </div>
     </section>
+    <dialog v-if="live" ref="confirm" aria-labelledby="abandonTitle" @close="selected = undefined">
+      <form method="dialog">
+        <strong id="abandonTitle">放弃上传？</strong>
+        <p>
+          {{ selected?.host }} · <bdi>{{ selected?.path }}</bdi>
+        </p>
+        <p>
+          将释放本机文件，无法继续上传。远端临时文件不会删除。如需自动清理，请返回并重新连接原主机后取消传输。
+        </p>
+        <footer>
+          <button type="submit" autofocus class="ghost-btn">返回</button>
+          <button
+            type="submit"
+            class="ghost-btn danger"
+            @click="selected && emit('abandon', selected.id)"
+          >
+            确认放弃
+          </button>
+        </footer>
+      </form>
+    </dialog>
   </Teleport>
 </template>
+<style scoped>
+dialog {
+  margin: auto;
+  color: var(--text);
+  background: #151c2b;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  padding: 20px;
+  width: min(410px, 92vw);
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+p {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+  line-height: 1.65;
+}
+footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+dialog .danger,
+.transfer-note .danger {
+  color: var(--rose);
+}
+.transfer-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-status='failed'] .transfer-note {
+  color: var(--amber);
+}
+</style>

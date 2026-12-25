@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-sftp-browse"
+description = "List directories and preview bounded UTF-8 files over a claimed SSH session."
+commands.allow = ["sftp_browse"]
+
+[[permission]]
+identifier = "allow-sftp-mutate"
+description = "Apply validated remote file changes within a claimed session."
+commands.allow = ["sftp_mutate"]
+
+[[permission]]
+identifier = "allow-sftp-transfer"
+description = "Transfer individual files selected in native dialogs on a claimed session."
+commands.allow = ["transfer_start", "transfer_control"]

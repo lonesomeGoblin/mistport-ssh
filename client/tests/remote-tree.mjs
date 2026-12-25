@@ -1,0 +1,148 @@
+import { fileURLToPath } from 'node:url'
+import { build } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import { isolated, launch, settled } from './browser.mjs'
+import assert from 'node:assert/strict'
+// Exercise live components with synthetic IPC only, without a test entry in production.
+const harness = `
+import { createApp, h } from 'vue'
+import Workbench from '/src/features/workbench/Workbench.vue'
+import { createRemoteDrafts } from '/src/features/files/remoteFiles.ts'
+import { emptyHost } from '/src/features/directory/hosts.ts'
+import '/src/styles/mp1.css'
+const tab = { id: 'a', sessionId: 'one', ordinal: 1, label: 'test', host: emptyHost() }
+const events = []
+const file = {
+  kind: 'file',
+  name: 'same.js',
+  size: 20,
+  modified: 100,
+  permissions: '-rw-------',
+  revision: 'b'.repeat(64),
+}
+const folder = { ...file, kind: 'directory', name: 'child', revision: 'c'.repeat(64) }
+const home = { kind: 'directory', path: '/home', entries: [folder, file] }
+const nested = {
+  kind: 'directory',
+  path: '/home/child',
+  entries: [{ ...file, revision: 'd'.repeat(64) }],
+}
+window.isTauri = true
+window.__TAURI_INTERNALS__ = {
+  invoke: async (cmd, { request }) => {
+    const { requestId, sessionId, path, change } = request
+    const result = { requestId, sessionId }
+    events.push([cmd, path ?? change?.path ?? null, change?.revision ?? null])
+    if (cmd === 'sftp_browse') {
+      if (path === '/home/same.js')
+        return {
+          ...result,
+          page: { kind: 'text', path, revision: 'e'.repeat(64), text: 'original' },
+        }
+      return { ...result, page: path === nested.path ? nested : home }
+    }
+    if (cmd === 'sftp_mutate') return { ...result, page: nested }
+    throw new Error('unexpected')
+  },
+}
+const drafts = createRemoteDrafts()
+const app = createApp(() =>
+  h(Workbench, {
+    tabs: [tab],
+    active: tab,
+    visible: true,
+    aiHidden: true,
+    queueOpen: false,
+    fixture: false,
+    drafts,
+    onTransfer: ({ path, direction }) => events.push([direction, path]),
+  }),
+)
+app.mount('#app')
+window.harness = { events, close: () => app.unmount() }
+`
+const { output } = await build({
+  root: fileURLToPath(new URL('../', import.meta.url)),
+  configFile: false,
+  logLevel: 'error',
+  plugins: [
+    vue(),
+    {
+      name: 'tree-test',
+      resolveId: (id) => (id === 'virtual:tree' ? id : null),
+      load: (id) => (id === 'virtual:tree' ? harness : null),
+    },
+  ],
+  build: {
+    write: false,
+    rolldownOptions: { input: 'virtual:tree', output: { codeSplitting: false } },
+  },
+})
+const browser = await launch()
+try {
+  const url = 'http://127.0.0.1:1420/isolated'
+  const { context, page, errors } = await isolated(browser, url)
+  await page.route(url, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html;charset=utf-8',
+      body: '<div id="app" style="height:100vh;display:flex"></div>',
+    }),
+  )
+  await page.goto(url)
+  for (const asset of output.filter((file) => file.fileName.endsWith('.css')))
+    await page.addStyleTag({ content: asset.source })
+  await page.addScriptTag({ type: 'module', content: output.find((file) => file.isEntry).code })
+  const events = () => page.evaluate(() => window.harness.events)
+  await page.locator('[data-view="files"]').click()
+  const tree = (path) => page.locator('.tree-row[data-path="' + path + '"]')
+  const sub = '/home/child'
+  const nested = sub + '/same.js'
+  const expand = () => tree(sub).locator('.tree-arrow').click()
+  const menu = async (path, label) => {
+    await tree(path).click({ button: 'right' })
+    assert.equal(await page.locator('#fileContextMenu .ctx-name').textContent(), path)
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+  }
+  await expand()
+  await tree(nested).waitFor()
+  assert.equal(await page.locator('.path-seg.current').textContent(), 'home')
+  assert.equal(await page.locator('.file-row').count(), 2)
+  await menu(nested, '下载')
+  assert.deepEqual((await events()).at(-1), ['download', nested])
+  await menu(sub, '上传到此目录')
+  assert.deepEqual((await events()).at(-1), ['upload', sub])
+  await tree('/home/same.js').click()
+  const editor = page.locator('#fileSource')
+  await editor.fill('editing')
+  await expand()
+  await tree(nested).waitFor()
+  assert.equal(await editor.inputValue(), 'editing')
+  await menu(nested, '重命名')
+  await page.locator('dialog input').fill('renamed.js')
+  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  assert.deepEqual((await events()).at(-1), ['sftp_mutate', nested, 'd'.repeat(64)])
+  for (const width of [760, 859, 860, 861, 950]) {
+    await page.setViewportSize({ width, height: 800 })
+    await settled(page)
+    const columns = await page
+      .locator('#deskWorkspace')
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length)
+    assert.equal(columns, width > 860 ? 2 : 1)
+    assert.equal(await page.locator('.sidebar').isVisible(), width > 860)
+    assert.equal(await page.locator('#treeResizer').isVisible(), width > 860)
+    assert.ok(
+      await page
+        .locator('.main')
+        .evaluate((node) => node.clientWidth > innerWidth * (innerWidth > 860 ? 0.6 : 0.9)),
+    )
+  }
+  assert.deepEqual(errors, [])
+  await page.evaluate(() => window.harness.close())
+  await context.close()
+  console.log(
+    'Remote tree Edge checks passed, nested metadata, editing, widths 760/859/860/861/950',
+  )
+} finally {
+  await browser.close()
+}

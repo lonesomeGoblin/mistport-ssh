@@ -1,6 +1,6 @@
 # Workbench guide
 
-Open a sample host using the [quick start](./start.md). These actions affect the current preview window only. Terminal output, files and metrics are examples.
+This guide covers both the offline sample and the desktop development build. The [quick start](./start.md) uses sample data in the preview window. On a live connection, saving, uploading and deleting can permanently change remote data. Use an authorized, isolated directory.
 
 ## Terminal tabs and hosts
 
@@ -16,7 +16,24 @@ These steps require a desktop session on an authorized test host. If the connect
 - A successful login opens a fresh terminal. The client does not replay unconfirmed input or restore the original process. Check the remote result before retrying any action.
 - Choose **切回在线终端** (Switch to live terminal) if another terminal for that host is online. Review the profile in the directory if the address, port, account, sign-in method or jump host changed.
 
-## Navigate and edit files
+## Remote files in the desktop development build
+
+Use an authorized, isolated test host and a dedicated folder. Sign in and choose **文件** (Files). The server must offer SFTP v3 and determines the initial directory. An arrow expands a folder. Its name opens it. Listings are limited to 4096 entries. Links and special files cannot be opened as regular files.
+
+1. Choose **新建文件** (New file) and enter `notes.txt`. Use **更多** (More) for a new directory. Right-click an entry to rename or permanently delete it. Directories must be empty.
+2. Edit UTF-8 text up to 512 KiB and press Ctrl+S. Saving stages a sibling file, rechecks the original, replaces it and reads the result back. The server must support `posix-rename@openssh.com` and permit the operation. Edits made during a save remain unsaved.
+3. On conflict, open **草稿** (Drafts). Compare the original, remote content and local edits. Copy what you need before discarding a draft. Reload, verify the destination and merge manually. SFTP v3 cannot guarantee an atomic version check across writers. Replacement may affect hard links, extended attributes and ACLs. Back up important files first.
+4. Check the remote file after permission, encoding or acknowledgement errors. Reconnect to the same account and route to recover drafts in this process. Drafts expire on exit.
+
+## Transfers and monitoring in the desktop development build
+
+Choose **上传** (Upload) in a directory or right-click a regular file and choose **下载** (Download). Pick a local source or a new destination in the system dialog. Existing targets are protected. Open **传输队列** (Transfers) in the workbench title bar to check byte counts. Read-back verification uses extra bandwidth.
+
+- Paused or disconnected transfers keep local file handles open. Sign in on the same route and choose **继续传输** (Resume). The client checks identity, version, offset and the existing bytes. If content has changed, verify the source and start a new job. Resume works only in the current process.
+- Cancel uploads while connected to the original host so the client can clean up. If reconnection is impossible, explicitly abandon a paused upload to release the local file. Abandoning, forced exit or lost acknowledgements may leave remote `.mistport-*.part` or `.mistport-*.tmp` files. Verify the path, ownership and contents before taking further action.
+- Open **监控** (Monitor) on Linux. CPU and network rates need two samples. Storage covers the root filesystem. Traffic covers non-loopback interfaces. Process CPU shows the lifetime average. Missing GPUs, restricted commands and failed readings show as unavailable.
+
+## Navigate and edit offline sample files
 
 - Use the arrow to expand a folder. Click its name to open **文件** (Files). Breadcrumbs and the parent button take you back. In narrow windows, use the central list when the tree is hidden.
 - Open `/var/www/app/server.js` and add a sample comment. Switch views and return. Your unsaved edit remains. **Tab** inserts two spaces. **Ctrl + S** updates the in-memory copy.

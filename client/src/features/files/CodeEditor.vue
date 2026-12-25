@@ -3,14 +3,17 @@ import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue'
 import type { Entry } from './workspace'
 import { highlight, language } from './highlight'
 
-const { entry } = defineProps<{ entry: Entry }>()
+const { entry, remote } = defineProps<{
+  entry: Entry
+  remote?: { writing: boolean; blocked: boolean }
+}>()
 const emit = defineEmits<{ edit: [value: string]; save: []; revert: [] }>()
 const input = useTemplateRef<HTMLTextAreaElement>('input')
 const cursor = shallowRef(0)
 onMounted(() => input.value?.setSelectionRange(0, 0))
 const left = shallowRef(0)
 const top = shallowRef(0)
-const text = computed(() => entry.draft ?? entry.saved ?? '')
+const text = computed(() => (entry.draft ?? entry.saved ?? '').replace(/\r\n?/g, '\n'))
 const dirty = computed(() => entry.draft !== undefined)
 const parts = computed(() => highlight(text.value))
 const numbers = computed(() =>
@@ -29,6 +32,17 @@ function caret() {
 function edit() {
   if (input.value) emit('edit', input.value.value)
   caret()
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    !remote ||
+    event.isComposing ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 's'
+  )
+    return
+  event.preventDefault()
+  if (dirty.value && !remote.writing && !remote.blocked) emit('save')
 }
 function insertSpaces() {
   const source = input.value
@@ -52,18 +66,20 @@ async function reset() {
 }
 </script>
 <template>
-  <section class="code-editor">
+  <section class="code-editor" @keydown="shortcut">
     <div class="edit-head">
       <span id="editName">{{ entry.name }}</span>
       <span id="editState" role="status" :class="{ pending: dirty }">{{
-        dirty ? '未保存' : entry.modified ? '已保存' : '可编辑'
+        remote?.writing ? '保存中' : dirty ? '未保存' : entry.modified ? '已保存' : '可编辑'
       }}</span>
-      <button class="ghost-btn" id="editReset" :disabled="!dirty" @click="reset">撤销修改</button>
+      <button class="ghost-btn" id="editReset" :disabled="!dirty || remote?.writing" @click="reset">
+        撤销修改
+      </button>
       <button
         class="conn-connect-btn"
         id="editSave"
-        data-tooltip="保存至本次预览 · Ctrl S"
-        :disabled="!dirty"
+        :data-tooltip="remote ? '保存至远端 · Ctrl S' : '保存至本次预览 · Ctrl S'"
+        :disabled="!dirty || remote?.writing || remote?.blocked"
         @click="emit('save')"
       >
         保存
@@ -102,7 +118,7 @@ async function reset() {
       <span id="codeCursor">{{ position }}</span><span id="codeLanguage">{{
         language(entry.path)
       }}</span
-      ><span>UTF-8 · 仅本次预览</span>
+      ><span>{{ remote ? 'UTF-8 · SFTP' : 'UTF-8 · 仅本次预览' }}</span>
     </div>
   </section>
 </template>

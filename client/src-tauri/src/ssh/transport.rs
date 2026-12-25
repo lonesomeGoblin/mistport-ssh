@@ -135,6 +135,7 @@ pub(super) struct Link {
     // Keep the authenticated outer session alive for the lifetime of the inner one.
     gateway: Option<Box<client::Handle<Verifier>>>,
     authenticated: bool,
+    pub(super) pinned_keys: Vec<HostKey>,
 }
 
 impl Link {
@@ -144,7 +145,7 @@ impl Link {
         guard: SocketGuard,
         gateway: Option<Box<client::Handle<Verifier>>>,
     ) -> Result<Self, Failure> {
-        let handle = client::connect_stream(config(), stream, Verifier::Pinned(key))
+        let handle = client::connect_stream(config(), stream, Verifier::Pinned(key.clone()))
             .await
             .map_err(|error| match error {
                 russh::Error::UnknownKey => Failure::Changed,
@@ -155,6 +156,7 @@ impl Link {
             guard,
             gateway,
             authenticated: false,
+            pinned_keys: vec![key],
         })
     }
 
@@ -203,7 +205,9 @@ impl Link {
         key: HostKey,
     ) -> Result<Self, Failure> {
         let stream = self.tunnel(host, port).await?;
-        Self::open(stream, key, self.guard, Some(Box::new(self.handle))).await
+        let mut target = Self::open(stream, key, self.guard, Some(Box::new(self.handle))).await?;
+        target.pinned_keys.extend(self.pinned_keys);
+        Ok(target)
     }
 
     fn finish_auth(&mut self, result: client::AuthResult) -> bool {

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-monitor-read"
+description = "Request a bounded read-only system sample for a claimed SSH session."
+commands.allow = ["monitor_read"]

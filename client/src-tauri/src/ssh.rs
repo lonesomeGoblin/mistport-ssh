@@ -1,7 +1,9 @@
 //! The main window owns at most one live host identity check. Only the
 //! backend supplies endpoints, fingerprints and one-use challenge IDs.
 pub(crate) mod login;
+pub(crate) mod monitor;
 pub(crate) mod pty;
+pub(crate) mod sftp;
 mod transport;
 
 use crate::{

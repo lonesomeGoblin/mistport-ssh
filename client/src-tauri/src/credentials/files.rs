@@ -8,7 +8,7 @@ use ssh_key::{Certificate, PrivateKey};
 use tokio::sync::oneshot;
 
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 
 pub(crate) struct Identity {
     pub(crate) key: PrivateKey,

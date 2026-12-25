@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-exit-review"
+description = "Review a native close request in the main webview and answer it once."
+commands.allow = ["watch_exit","answer_exit"]

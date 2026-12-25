@@ -1,8 +1,21 @@
 <script setup lang="ts">
-import type { Sample } from './fixtureMetrics'
-defineProps<{ host: string; sample: Sample }>()
+import type { Sample } from './metrics'
+const {
+  host,
+  sample,
+  status,
+  busy,
+  available = true,
+} = defineProps<{
+  host: string
+  sample: Sample
+  status?: string
+  busy?: boolean
+  available?: boolean
+}>()
 const emit = defineEmits<{ refresh: [] }>()
-function points(values: number[], step = 10) {
+function points(values: number[], width = 120) {
+  const step = width / Math.max(1, values.length - 1)
   return values.map((v, i) => i * step + ',' + v).join(' ')
 }
 </script>
@@ -17,14 +30,20 @@ function points(values: number[], step = 10) {
     <div class="dash-head">
       <div class="dash-head-copy">
         <h2 class="dash-title">系统资源</h2>
-        <p class="dash-subtitle">{{ host }} · {{ sample.system }} · 上次采样 2 秒前</p>
+        <p class="dash-subtitle">
+          {{ host }} · {{ sample.system }} · {{ status ?? '上次采样 2 秒前' }}
+        </p>
       </div>
       <div class="dash-tools">
-        <span class="soft-badge"><span class="dot"></span>实时 · 2s</span>
+        <span v-if="available" class="soft-badge"><span class="dot"></span>实时 · 2s</span
+        ><span v-else class="soft-badge waiting" role="status">{{
+          busy ? '采样中' : '不可用'
+        }}</span>
         <button
           class="icon-btn"
           type="button"
           aria-label="立即刷新"
+          :disabled="busy"
           data-tooltip="立即刷新"
           @click="emit('refresh')"
         >
@@ -50,7 +69,7 @@ function points(values: number[], step = 10) {
         v-for="metric in sample.metrics"
         :key="metric.id"
         class="metric-card"
-        :style="{ '--mc': metric.color, '--v': metric.value }"
+        :style="{ '--mc': metric.color, '--v': metric.value ?? undefined }"
       >
         <div class="metric-top">
           <div class="metric-ring">
@@ -89,7 +108,10 @@ function points(values: number[], step = 10) {
           </div>
           <div class="metric-info">
             <div class="metric-title">{{ metric.title }}</div>
-            <div class="metric-value">{{ metric.value }}<span class="metric-unit">%</span></div>
+            <div class="metric-value">
+              {{ metric.value ?? '不可用'
+              }}<span v-if="metric.value !== null" class="metric-unit">%</span>
+            </div>
             <div class="metric-sub">{{ metric.sub }}</div>
           </div>
         </div>
@@ -117,7 +139,7 @@ function points(values: number[], step = 10) {
               vector-effect="non-scaling-stroke"
             />
           </svg>
-          <span v-else class="disk-track"
+          <span v-else-if="metric.id === 'disk' && metric.value !== null" class="disk-track"
             ><span class="disk-fill" :style="{ width: metric.value + '%' }"></span
           ></span>
         </div>
@@ -143,10 +165,16 @@ function points(values: number[], step = 10) {
             <div class="metric-title">网络 · {{ sample.network.device }}</div>
             <div class="network-values">
               <span class="net-value down"
-                >↓ {{ sample.network.download }}<small class="net-unit">MB/s</small></span
+                >↓ {{ sample.network.download
+                }}<small v-if="sample.network.downloadUnit" class="net-unit">{{
+                  sample.network.downloadUnit
+                }}</small></span
               >
               <span class="net-value up"
-                >↑ {{ sample.network.upload }}<small class="net-unit">KB/s</small></span
+                >↑ {{ sample.network.upload
+                }}<small v-if="sample.network.uploadUnit" class="net-unit">{{
+                  sample.network.uploadUnit
+                }}</small></span
               >
             </div>
             <div class="metric-sub">{{ sample.network.total }}</div>
@@ -160,12 +188,14 @@ function points(values: number[], step = 10) {
             aria-hidden="true"
           >
             <path
-              :d="'M' + points(sample.network.rx, 16) + ' L240 48 L0 48 Z'"
+              v-if="sample.network.rx.length"
+              :d="'M' + points(sample.network.rx, 240) + ' L240 48 L0 48 Z'"
               fill="#34D399"
               opacity=".10"
             />
             <polyline
-              :points="points(sample.network.tx, 16)"
+              v-if="sample.network.tx.length"
+              :points="points(sample.network.tx, 240)"
               fill="none"
               stroke="#FBBF24"
               stroke-width="1.4"
@@ -175,7 +205,8 @@ function points(values: number[], step = 10) {
               opacity=".9"
             />
             <polyline
-              :points="points(sample.network.rx, 16)"
+              v-if="sample.network.rx.length"
+              :points="points(sample.network.rx, 240)"
               fill="none"
               stroke="#34D399"
               stroke-width="1.6"
@@ -202,6 +233,9 @@ function points(values: number[], step = 10) {
             </tr>
           </thead>
           <tbody class="proc-tbody">
+            <tr v-if="!sample.processes.length" class="proc-row">
+              <td colspan="4" class="proc-td">进程信息不可用</td>
+            </tr>
             <tr v-for="proc in sample.processes" :key="proc.pid" class="proc-row">
               <td class="proc-td">{{ proc.pid }}</td>
               <td class="proc-td">
@@ -237,7 +271,7 @@ function points(values: number[], step = 10) {
           >
             <span class="info-label">{{ label }}</span><b
               class="info-value"
-              :class="{ 'gpu-ok': label === 'GPU' }"
+              :class="{ 'gpu-ok': label === 'GPU' && sample.gpu !== '不可用' }"
               >{{ value }}</b
             >
           </div>
@@ -246,3 +280,10 @@ function points(values: number[], step = 10) {
     </div>
   </section>
 </template>
+<style scoped>
+.soft-badge.waiting {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--hairline);
+}
+</style>

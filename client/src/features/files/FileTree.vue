@@ -3,12 +3,13 @@ import { computed } from 'vue'
 import FileIcon from './FileIcon.vue'
 import { children, fileName, type Entry } from './workspace'
 
-const { path, files, expanded, current, target } = defineProps<{
+const { path, files, expanded, current, target, listingPath } = defineProps<{
   path: string
   files: ReadonlyMap<string, Entry>
   expanded: ReadonlySet<string>
   current: string
   target?: string | undefined
+  listingPath?: string
 }>()
 const emit = defineEmits<{
   open: [path: string]
@@ -27,6 +28,7 @@ const open = computed(() => expanded.has(path))
       type="button"
       :aria-label="fileName(path)"
       :aria-expanded="open"
+      :aria-busy="listingPath === path || undefined"
       :data-path="path"
       :class="{ selected: current === path, 'context-target': target === path }"
       @click="emit('open', path)"
@@ -50,7 +52,8 @@ const open = computed(() => expanded.has(path))
       ></span>
       <FileIcon :item="folder" tree />
       <span class="tree-name">{{ folder.name }}</span>
-      <span v-if="open" class="tree-count">{{ entries.length }}</span>
+      <span v-if="listingPath === path" class="tree-count" aria-label="正在读取目录">…</span>
+      <span v-else-if="open" class="tree-count">{{ entries.length }}</span>
     </button>
     <div v-if="open" class="tree-children">
       <template v-for="entry in entries" :key="entry.path">
@@ -60,6 +63,7 @@ const open = computed(() => expanded.has(path))
           :current
           :expanded
           :target
+          :listing-path
           :path="entry.path"
           @open="emit('open', $event)"
           @toggle="emit('toggle', $event)"

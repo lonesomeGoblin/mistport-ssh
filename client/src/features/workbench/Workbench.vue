@@ -11,6 +11,11 @@ import {
 import type { Recovery } from '../../domain/liveSessions'
 import type { Terminal } from '../../domain/types'
 import MpTabs from '../../ui/MpTabs.vue'
+import type { RemoteDrafts } from '../files/remoteFiles'
+import { useRemoteTree } from '../files/remoteTree'
+import type { TransferRequest } from '../transfers/liveQueue'
+import RemoteFiles from '../files/RemoteFiles.vue'
+import LiveMonitor from '../monitor/LiveMonitor.vue'
 import FileTree from '../files/FileTree.vue'
 import FilePanel from '../files/FilePanel.vue'
 import FileDialog from '../files/FileDialog.vue'
@@ -28,8 +33,9 @@ import TerminalSurface from './TerminalSurface.vue'
 const LiveTerminal = defineAsyncComponent(() => import('./LiveTerminal.vue'))
 import { fixtureTerminal } from './fixtureTerminal'
 
-const { tabs, active, recovery, visible, aiHidden, queueOpen, fixture, downloadDirectory } =
+const { drafts, tabs, active, recovery, visible, aiHidden, queueOpen, fixture, downloadDirectory } =
   defineProps<{
+    drafts: RemoteDrafts
     tabs: Terminal[]
     active: Terminal
     recovery?: Recovery['kind']
@@ -40,6 +46,7 @@ const { tabs, active, recovery, visible, aiHidden, queueOpen, fixture, downloadD
     downloadDirectory?: string
   }>()
 const emit = defineEmits<{
+  transfer: [request: TransferRequest]
   add: []
   reconnect: []
   close: [id: string]
@@ -60,8 +67,45 @@ const view = shallowRef('terminal')
 const workspace = useTemplateRef<HTMLElement>('workspace')
 const tree = useTemplateRef<HTMLElement>('tree')
 const notify = (message: string) => emit('toast', message)
-const { dimensions, change } = useColumns(workspace, () => aiHidden, notify)
 const demo = import.meta.env.MODE === 'fixture' && fixture
+const { dimensions, change } = useColumns(workspace, () => !demo || aiHidden, notify)
+const {
+  sessions,
+  record,
+  branch,
+  treeFiles,
+  metadata: treeMetadata,
+  toggle: toggleBranch,
+} = useRemoteTree(
+  () => tabs,
+  () => active,
+  drafts,
+  notify,
+)
+const remotePanels = useTemplateRef<InstanceType<typeof RemoteFiles>[]>('remotePanels')
+const showFiles = computed(() => !demo && visible && view.value === 'files' && !active.stopped)
+function remotePanel() {
+  return remotePanels.value?.find((panel) => panel.sessionId === active.sessionId)
+}
+function navigateRemote(path: string) {
+  if (showFiles.value) remotePanel()?.open(path)
+}
+function treeContext(event: MouseEvent, path?: string) {
+  if (!showFiles.value) return
+  if (!path) return remotePanel()?.context(event)
+  const row = treeFiles.value.get(path)
+  if (!row) return
+  const item = treeMetadata.value.get(path)
+  const kind = row.saved === null ? 'directory' : 'file'
+  remotePanel()?.context(event, path, {
+    kind,
+    revision: item?.kind === kind ? item.revision : null,
+  })
+}
+function uploaded(id: string, path: string) {
+  if (showFiles.value && id === active.sessionId && branch.value?.path === parentPath(path))
+    remotePanel()?.refresh()
+}
 const recoveryActions = {
   resume: { label: '切回在线终端', hint: '切换到此主机的在线终端' },
   reconnect: { label: '重新连接', hint: '重新核验并登录，旧终端保持只读，不重放输入' },
@@ -158,7 +202,10 @@ function resetView() {
   dismiss()
   view.value = 'terminal'
 }
-defineExpose({ resetView, write })
+defineExpose({ resetView, write, uploaded })
+watch([() => active.sessionId, () => active.stopped], () => {
+  if (!demo) resetView()
+})
 watch(
   () => visible,
   () => {
@@ -188,7 +235,7 @@ function shortcut(event: KeyboardEvent) {
     event.defaultPrevented ||
     event.isComposing ||
     operation.value ||
-    (demo && queueOpen) ||
+    queueOpen ||
     document.querySelector(
       '.modal.open,#themeDrawer.open,[role="dialog"]:not([aria-hidden=true]),dialog[open]',
     )
@@ -202,7 +249,7 @@ function shortcut(event: KeyboardEvent) {
   }
   if (!event.ctrlKey && !event.metaKey) return
   const key = event.key.toLowerCase()
-  if (key === 's' && view.value === 'files' && files.value.selected.saved !== null) {
+  if (demo && key === 's' && view.value === 'files' && files.value.selected.saved !== null) {
     event.preventDefault()
     save()
   }
@@ -223,7 +270,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     class="workspace"
     id="deskWorkspace"
     ref="workspace"
-    :class="{ 'ai-collapsed': demo && aiHidden, 'live-workspace': !demo }"
+    :class="{ 'ai-collapsed': demo && aiHidden, 'live-workspace': !demo, 'live-files': showFiles }"
     :inert="!visible"
     :style="{
       '--tree-width': dimensions.treeWidth + 'px',
@@ -231,7 +278,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     }"
   >
     <SplitHandle
-      v-if="demo"
+      v-if="demo || showFiles"
       side="tree"
       :min="188"
       :max="dimensions.treeMax"
@@ -239,14 +286,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       @resize="change('tree', $event)"
       @reset="change('tree', 0)"
     />
-    <aside v-if="demo" class="sidebar glass-panel">
+    <aside v-if="demo || showFiles" class="sidebar glass-panel">
       <aside class="tree-panel" aria-label="远程文件树">
         <div class="tree-head">
           <span class="tree-head-title">远程文件</span
           ><span class="sftp-badge"><span class="dot"></span>SFTP</span>
         </div>
-        <div class="file-tree" ref="tree" @contextmenu.prevent="context($event)">
+        <div
+          class="file-tree"
+          ref="tree"
+          @contextmenu.prevent="demo ? context($event) : treeContext($event)"
+        >
           <FileTree
+            v-if="demo"
             path="/"
             :current="files.current"
             :files="files.entries"
@@ -255,6 +307,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
             @toggle="files.toggle($event)"
             @open="navigate"
             @menu="context"
+          />
+          <FileTree
+            v-else-if="branch"
+            path="/"
+            :files="treeFiles"
+            :current="branch.path"
+            :expanded="branch.expanded"
+            :target="remotePanel()?.target"
+            :listing-path="remotePanel()?.listingPath"
+            @toggle="toggleBranch($event, (path) => remotePanel()?.listBranch(path))"
+            @menu="treeContext"
+            @open="navigateRemote"
           />
         </div>
       </aside>
@@ -282,7 +346,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
             >{{ system.name }}</span
           >
         </div>
-        <div v-if="demo" class="hostbar-right">
+        <div v-if="demo || !active.stopped" class="hostbar-right">
           <MpTabs
             v-model="view"
             :options="views"
@@ -345,16 +409,38 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
             :key="tab.id"
             ref="panes"
             :terminal-id="tab.id"
-            :visible="visible && tab.id === active.id"
+            :visible="visible && view === 'terminal' && tab.id === active.id"
             :searching="searching && tab.id === active.id"
             :stopped="!!tab.stopped"
             @ready="!tab.stopped && emit('ready', tab.id)"
             @input="
-              !tab.stopped && visible && tab.id === active.id && emit('input', tab.id, $event)
+              !tab.stopped &&
+              visible &&
+              view === 'terminal' &&
+              tab.id === active.id &&
+              emit('input', tab.id, $event)
             "
             @resize="(cols, rows) => !tab.stopped && emit('resize', tab.id, cols, rows)"
             @dismiss="tab.id === active.id && (searching = false)"
             @toast="notify"
+          />
+          <RemoteFiles
+            v-for="session in sessions"
+            :key="session.sessionId"
+            ref="remotePanels"
+            :session-id="session.sessionId"
+            :workspace-id="session.workspace"
+            :drafts
+            :visible="showFiles && active.sessionId === session.sessionId"
+            @navigated="record(session.sessionId, $event)"
+            @upload="emit('transfer', { tab: session.tab, direction: 'upload', path: $event })"
+            @download="emit('transfer', { tab: session.tab, direction: 'download', path: $event })"
+          />
+          <LiveMonitor
+            v-if="visible && view === 'monitor' && active.sessionId && !active.stopped"
+            :key="active.sessionId"
+            :session-id="active.sessionId"
+            :host="active.host.name"
           />
         </template>
         <FilePanel
@@ -432,6 +518,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
 #deskWorkspace.live-workspace {
   grid-template-columns: minmax(0, 1fr);
   padding-inline: 10px;
+}
+@media (min-width: 861px) {
+  #deskWorkspace.live-files {
+    grid-template-columns: var(--tree-width) minmax(0, 1fr);
+  }
+}
+@media (max-width: 860px) {
+  #deskWorkspace.live-files :is(.sidebar, .split-handle) {
+    display: none;
+  }
 }
 .exit-state button {
   color: var(--accent);

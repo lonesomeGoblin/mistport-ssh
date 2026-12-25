@@ -18,6 +18,7 @@ const emit = defineEmits<{
   disconnect: []
 }>()
 const fixture = import.meta.env.MODE === 'fixture'
+const queueTitle = fixture ? '下载队列' : '传输队列'
 const query = defineModel<string>('query', { required: true })
 const input = useTemplateRef('input')
 function focusSearch() {
@@ -73,12 +74,12 @@ defineExpose({ focusSearch })
     </div>
     <div class="titlebar-right">
       <button
-        v-if="fixture"
+        v-if="fixture || !home"
         class="ghost-btn queue-toggle"
         id="openQueue"
         type="button"
-        aria-label="下载队列"
-        data-tooltip="下载队列"
+        :aria-label="queueTitle"
+        :data-tooltip="queueTitle"
         :aria-expanded="queued"
         :class="{ active: queued }"
         @click="emit('queue')"
@@ -96,7 +97,7 @@ defineExpose({ focusSearch })
         >
           <path d="M12 3v12M7 10l5 5 5-5M5 20h14" />
         </svg>
-        <span class="ghost-btn-label">下载队列</span>
+        <span class="ghost-btn-label">{{ queueTitle }}</span>
         <span v-if="pending" class="queue-badge" id="queueBadge">{{ pending }}</span>
       </button>
       <button

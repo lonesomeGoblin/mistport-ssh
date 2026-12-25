@@ -1,29 +1,5 @@
-export interface Metric {
-  id: 'cpu' | 'gpu' | 'memory' | 'disk'
-  title: string
-  value: number
-  color: string
-  sub: string
-  label: string
-  trend?: number[]
-}
-export interface Sample {
-  system: string
-  kernel: string
-  uptime: string
-  gpu: string
-  source: string
-  metrics: Metric[]
-  network: {
-    device: string
-    download: string
-    upload: string
-    total: string
-    rx: number[]
-    tx: number[]
-  }
-  processes: { pid: number; name: string; color: string; cpu: number; memory: string }[]
-}
+import type { Sample } from './metrics'
+
 export function fixtureMetrics(): Sample {
   return {
     system: 'Ubuntu 24.04 LTS',
@@ -71,7 +47,9 @@ export function fixtureMetrics(): Sample {
     network: {
       device: 'eth0',
       download: '1.2',
+      downloadUnit: 'MB/s',
       upload: '340',
+      uploadUnit: 'KB/s',
       total: '累计 ↓ 128.4 GB · ↑ 36.2 GB',
       rx: [34, 31, 36, 28, 30, 22, 26, 18, 22, 14, 20, 16, 24, 19, 22, 17],
       tx: [40, 38, 41, 37, 39, 35, 38, 34, 36, 33, 37, 34, 36, 33, 35, 32],

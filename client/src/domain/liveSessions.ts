@@ -5,6 +5,12 @@ import type { Host, Terminal } from './types'
 export { isAddress, type Address } from '../gateways/pty'
 
 const identityFields: (keyof Host)[] = ['id', 'host', 'port', 'user', 'jump', 'auth', 'key', 'cert']
+// Bind in-memory drafts and transfer controls to both ends of the verified route.
+export function workspaceId(tab: Terminal) {
+  return JSON.stringify(
+    [tab.host, tab.jumpSnapshot].map((host) => host && identityFields.map((field) => host[field])),
+  )
+}
 function sameIdentity(a: Host, b: Host) {
   return identityFields.every((field) => a[field] === b[field])
 }

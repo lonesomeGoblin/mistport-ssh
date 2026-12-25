@@ -7,7 +7,7 @@
 | Hosts, favorites, file drafts and model settings | The sample session uses memory. Reloading restores initial examples |
 | Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites, jump routes and the last successful login time locally in plain text. Development uses a separate directory. The database contains no passwords |
 | Theme and cropped background | Stored in the current tab’s session storage. Remove the background to clear the picture |
-| Download folder | Displays a name after explicit selection. No remote transfer or file write occurs |
+| Offline sample download folder setting | Displays a name after explicit selection. No remote transfer or file write occurs |
 | Sample terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |
 | Documentation search | The browser loads a site index on demand and searches it locally |
 
@@ -30,6 +30,12 @@ Choose **私钥** (private key) or **证书** (certificate) in the desktop build
 The first terminal attachment records the latest login. Renaming or favoriting preserves it. Changing the destination, account, authentication method or jump route clears affected timestamps. Verification alone and additional tabs do not update the time.
 
 Live terminal input goes to the selected host. Returning to the directory keeps the connection open. After disconnecting, output remains visible in the window. The app does not log terminal contents locally. Close the window after testing and handle saved credentials according to your test environment’s rules.
+
+## Desktop files and monitoring
+
+The Files view reads directory entries and selected files over the signed-in connection. Saving, renaming and deleting change remote data. Transfers use local files chosen through native dialogs. Downloads create a temporary file in the destination folder. Drafts and the queue stay in memory. Save edits or cancel transfers before exiting.
+
+While visible, Monitor runs a fixed read-only command on a separate SSH channel. It reads Linux resource counters, kernel version, uptime and process names. It omits process arguments and environment variables. The server may log SSH commands and SFTP operations.
 
 ## AI services
 

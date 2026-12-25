@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, useTemplateRef, watchPostEffect } from 'vue'
 import { children, type Entry } from './workspace'
+import type { RemoteEntry } from '../../gateways/sftp'
 import FolderList from './FolderList.vue'
 import CodeEditor from './CodeEditor.vue'
 
-const { files, current, target } = defineProps<{
+const { files, current, target, remote } = defineProps<{
   files: ReadonlyMap<string, Entry>
   current: Entry
   target?: string
+  remote?: { writing: boolean; blocked: boolean; metadata: ReadonlyMap<string, RemoteEntry> }
 }>()
 const emit = defineEmits<{
   open: [path: string]
@@ -73,7 +75,8 @@ watchPostEffect(() => {
           </button>
         </template>
       </div>
-      <span class="file-menu-hint" v-if="current.saved === null">
+      <slot name="tools" />
+      <span class="file-menu-hint" v-if="current.saved === null && !remote">
         <svg
           class="ic"
           width="12"
@@ -91,11 +94,13 @@ watchPostEffect(() => {
         右键文件或空白处查看更多操作
       </span>
     </div>
+    <slot name="feedback" />
     <div class="files-body">
       <FolderList
         v-if="current.saved === null"
         :key="current.path"
         :entries
+        :metadata="remote?.metadata"
         :target
         @open="emit('open', $event)"
         @menu="(event, path) => emit('menu', event, path)"
@@ -104,6 +109,7 @@ watchPostEffect(() => {
         v-else
         :key="current.path"
         :entry="current"
+        :remote
         @edit="emit('edit', $event)"
         @save="emit('save')"
         @revert="emit('revert')"

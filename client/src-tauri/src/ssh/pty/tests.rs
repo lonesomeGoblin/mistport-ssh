@@ -233,3 +233,86 @@ async fn real_channels_preserve_utf8_window_size_and_ownership() {
         .unwrap()
         .unwrap();
 }
+
+#[test]
+fn transfer_identity_ignores_display_edits_but_tracks_credentials_and_destinations() {
+    let mut profile = crate::profiles::Profile {
+        id: Uuid::new_v4().to_string(),
+        version: 1,
+        name: "lab".into(),
+        group: String::new(),
+        host: "127.0.0.1".into(),
+        port: "22".into(),
+        user: "tester".into(),
+        auth: "key".into(),
+        key: "ref-a".into(),
+        jump: String::new(),
+        tags: String::new(),
+        cert: String::new(),
+        favorite: false,
+        used: String::new(),
+        order: 1,
+    };
+    let initial = Endpoint::from(&profile);
+    profile.version += 1;
+    profile.favorite = true;
+    profile.name = "edited".into();
+    assert!(initial == Endpoint::from(&profile));
+    for change in ["user", "host", "port", "key", "cert", "auth"] {
+        let mut other = profile.clone();
+        match change {
+            "user" => other.user.push('x'),
+            "host" => other.host.push('x'),
+            "port" => other.port.push('2'),
+            "key" => other.key.push('x'),
+            "cert" => other.cert.push('x'),
+            _ => other.auth = "agent".into(),
+        }
+        assert!(initial != Endpoint::from(&other));
+    }
+}
+
+#[tokio::test]
+async fn dedicated_channels_require_a_claimed_session_and_cancel_waiters() {
+    let server = lab(true).await;
+    let mut link = dial(&server).await;
+    assert!(link.password("tester", server.password.expose()).await);
+    let sessions = Sessions::default();
+    let address = sessions.start("lab".into(), link).await.unwrap();
+    let id = &address.session_id;
+    assert!(sessions.reserve(id, Purpose::Browse).await.is_err());
+    {
+        let mut pool = sessions.0.lock().unwrap();
+        let session = pool.get_mut(id).unwrap();
+        session.identity = Some(SessionIdentity {
+            endpoints: vec![],
+            keys: session.link.pinned_keys.clone(),
+        });
+    }
+    assert!(sessions.identity(id).is_none());
+    assert!(sessions.reserve(id, Purpose::Transfer).await.is_err());
+    let _output = sessions.with(&address, |t| t.output.take()).unwrap();
+    assert!(sessions.identity(id).is_some());
+    let a = sessions.reserve(id, Purpose::Transfer).await.unwrap();
+    let b = sessions.reserve(id, Purpose::Transfer).await.unwrap();
+    let mut file = sessions.reserve(id, Purpose::Browse).await.unwrap();
+    assert!(sessions.reserve(id, Purpose::Browse).await.is_err());
+    let monitor = sessions.reserve(id, Purpose::Monitor).await.unwrap();
+    let next = sessions.reserve(id, Purpose::Transfer);
+    tokio::pin!(next);
+    assert!(timeout(Duration::from_millis(30), &mut next).await.is_err());
+    sessions.clear();
+    assert!(
+        timeout(Duration::from_secs(1), &mut next)
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert!(file.stop.changed().await.is_err());
+    assert!(sessions.identity(id).is_none());
+    drop((a, b, file, monitor));
+    timeout(Duration::from_secs(3), server.task)
+        .await
+        .unwrap()
+        .unwrap();
+}
