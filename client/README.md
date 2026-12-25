@@ -135,6 +135,10 @@ The current lockfile uses these supplements for crates missing license texts.
 - `selectors` uses the MPL-2.0 text shipped by `cssparser`. The notice index links each exact crate source including MPL-covered code.
 - WebView2 Rust bindings use the identical MIT license from the locked [bindings and sys](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [macros](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE) revisions. The Microsoft SDK license and notices accompany the matched loader separately.
 
+维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机还会在全新目录中使用已校验的工具构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件，再卸载并检查清理结果。日志保留本次安装包的 SHA-256。这个步骤不启动客户端，不上传安装包。交互、升级、回滚和正式发布另行验收。
+
+For owner pushes to `develop` that trigger client checks, a disposable Windows runner also uses the verified tools to build an unsigned x64 test package in a fresh directory. It rechecks the tools, inventory and production frontend, performs a silent install into a temporary directory, compares the executable and five license and inventory files, then verifies removal. The log records the installer SHA-256. The job neither launches the client nor uploads the installer. Interactive checks, upgrades, rollback and release verification remain separate.
+
 ### 打包与安装 · Build and install
 
 在已安装 WebView2 Evergreen 的干净 Windows 测试账户中构建。先按上表准备三份归档，设置 `MISTPORT_ARCHIVES`，并为打包指定独立的 Cargo 目标目录。普通 Cargo、开发服务器和样例构建不依赖安装器缓存。
