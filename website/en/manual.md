@@ -11,6 +11,14 @@ Closing the active tab selects the neighbor on the right, or the left if there i
 - In the offline sample, you can only search and copy output. You cannot close the last tab directly. Disconnect removes all tabs for that host.
 - In the desktop development build, input goes to the host in the active tab. You cannot close the last live terminal directly. Disconnect ends all live terminals for that host and keeps their output read-only. Check the selected tab before typing again.
 
+## Terminal input and search
+
+The desktop development build sends keystrokes directly to the remote host. After **Ctrl + K** takes you to the directory, check the host and tab number when you return. Click inside the terminal before typing. When using an input method, select the candidate and check the echoed text before pressing **Enter**. If nothing appears, check whether the remote program hides input before you type it again.
+
+Press **Ctrl + F** to search the current terminal’s output. In the search box, **Enter** moves to the next match and **Shift + Enter** to the previous one. Press **Esc** to close search. Keystrokes then go to the live terminal again.
+
+Review the whole line before pasting. The client blocks pasted text containing line breaks or control characters. If the text is too long, review it in smaller sections and check the target and order before entering each one.
+
 ## Reconnect in the desktop development build
 
 These steps require a desktop session on an authorized test host. If the connection drops or the remote shell exits, the original terminal keeps its output read-only. The host bar shows the exit code when available.

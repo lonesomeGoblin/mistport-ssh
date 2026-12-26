@@ -17,7 +17,8 @@ Preferences use the current tab’s session storage. Reloading restores them. A 
 | Ctrl + F, Enter, Shift + Enter | Search terminal output, next match, previous match |
 | ← / →, Home, End | Switch views or settings tabs |
 | ← / → | Resize a focused divider by 16 pixels. Double-click to reset |
-| Ctrl + S, Tab | Save an in-memory copy or insert two spaces in the editor |
+| Ctrl + S | In the file editor, the offline sample updates its in-memory copy. The desktop development build attempts to write to the remote file |
+| Tab | Insert two spaces in the file editor |
 | Esc | Dismiss the current overlay, search or host details |
 
 Check focus when typing in a field. On this documentation site, **Ctrl + K** opens local documentation search.
