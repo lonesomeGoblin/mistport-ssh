@@ -98,7 +98,11 @@ Windows tests pack and unpack random credentials in memory. They check that chan
 
 仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。凭据库独立测试在随机测试命名空间内写入 SSH 和 API 两条凭据，验证更新与删除互不影响，再逐条确认已清理。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
 
+另一个验收用例用独立的随机测试名称保存合成 API 密钥。发送前撤销和重复确认均不会读取密钥，更换地址或模型不会复用旧密钥。有效授权只向回环 HTTPS 服务发送一次脱敏请求。只有该测试客户端信任临时证书。测试不打开系统输入窗口，结束后删除记录并查空。
+
 Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The standalone vault check uses a random test namespace for separate SSH and API records. It verifies that updating and deleting the SSH record leaves the API record intact, then checks that both records are gone. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
+
+A separate check stores a synthetic API key in a random test namespace. Cancelling before sending or reusing an approval skips the credential lookup. Changing the endpoint or model prevents reuse. One valid approval sends one redacted request to a loopback HTTPS server. Only the test client trusts its temporary certificate. The check never opens a system prompt and verifies removal of the record.
 
 
 ## Windows x64 安装验收 · Installer verification

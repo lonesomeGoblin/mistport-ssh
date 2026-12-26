@@ -365,6 +365,33 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "hosted-vault-test")]
+    impl Target {
+        // The caller can reconstruct only API targets inside this random
+        // namespace. Keep cleanup alive until the last network assertion.
+        pub(crate) fn hosted_api_fixture(
+            endpoint: &str,
+            model: &str,
+            value: &str,
+        ) -> (impl Fn(&str, &str) -> Self, impl Drop) {
+            require_disposable_runner();
+            let namespace = format!("MistportSSH:test:{}", uuid::Uuid::new_v4());
+            let scoped = move |url: &str, name: &str| {
+                let mut target = Self::api(url, name, tauri::is_dev()).unwrap();
+                target.name = format!("{namespace}:{}", target.name);
+                target
+            };
+            let target = scoped(endpoint, model);
+            let mut cleanup = Cleanup::for_empty(&target);
+            let key = target
+                .unpack(&packed_input("API-Key", value), true)
+                .unwrap();
+            target.persist(&key).unwrap();
+            cleanup.must_exist = true;
+            (scoped, cleanup)
+        }
+    }
+
     // Only random test names on a disposable runner may reach the vault.
     // It is absent from normal builds, including the default test suite.
     #[cfg(feature = "hosted-vault-test")]

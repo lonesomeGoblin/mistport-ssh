@@ -146,11 +146,13 @@ jobs:
           if ($env:MISTPORT_VAULT_RUNNER -cne 'github-hosted') { throw 'Expected a hosted runner' }
           cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --tests --features hosted-vault-test -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $case = 'credentials::windows::tests::hosted_vault_round_trip'
-          $result = cargo test --manifest-path src-tauri/Cargo.toml --frozen --features hosted-vault-test $case -- --exact
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ($result -cnotcontains "test $case ... ok") { throw 'Missing native credential test result' }
-          $result
+          foreach ($case in 'credentials::windows::tests::hosted_vault_round_trip',
+                            'chat::transport::tests::https::hosted_vault_approved_delivery') {
+            $result = cargo test --manifest-path src-tauri/Cargo.toml --frozen --features hosted-vault-test $case -- --exact
+            if ($LASTEXITCODE) { throw 'Hosted credential check failed' }
+            if ($result -cnotcontains "test $case ... ok") { throw 'Missing native credential test result' }
+            $result | Where-Object { $_ -ceq "test $case ... ok" }
+          }
 
       - name: Verify a bound login with a disposable Windows OpenSSH Agent
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'

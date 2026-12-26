@@ -2,6 +2,7 @@
 //! certificate. Production URL validation, DNS policy and trust are unchanged.
 use super::*;
 use crate::chat::{Approval, Chats, Prepare};
+use crate::credentials::Secret;
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
@@ -86,6 +87,19 @@ impl Ready {
         approval: &Approval,
         trust: bool,
     ) -> Result<String, Fault> {
+        self.deliver_with_key(chats, approval, trust, |_, _| {
+            Some(Secret::synthetic(SYNTHETIC))
+        })
+        .await
+    }
+
+    async fn deliver_with_key(
+        &self,
+        chats: &Chats,
+        approval: &Approval,
+        trust: bool,
+        read: impl FnOnce(&str, &str) -> Option<Secret>,
+    ) -> Result<String, Fault> {
         chats
             .run(approval, async |payload| {
                 // Resolve only the exact approved authority, even if URL preparation regresses.
@@ -101,14 +115,12 @@ impl Ready {
                 }
                 // Bound the test without changing the production 90-second deadline.
                 let client = builder.timeout(Duration::from_secs(5)).build().unwrap();
-                let post = request(
-                    &client,
-                    url,
-                    &payload.model,
-                    &payload.prompt,
-                    Some(SYNTHETIC),
-                );
-                exchange(post, Some(SYNTHETIC)).await
+                // A missing fixture key must never open a native prompt.
+                let secret = read(&payload.destination, &payload.model).ok_or(Fault::Credential)?;
+                assert!(!secret.should_save());
+                let key = Some(secret.expose());
+                let post = request(&client, url, &payload.model, &payload.prompt, key);
+                exchange(post, key).await
             })
             .await
     }
@@ -139,6 +151,72 @@ impl Ready {
             manual: false,
         }
     }
+}
+
+async fn verify_scoped_delivery(
+    peer: &mut Peer,
+    ready: &Ready,
+    read: impl Fn(&str, &str) -> Option<Secret>,
+) {
+    let chats = Chats::default();
+    let denied = ready.preview(&chats, HOST, "success");
+    chats.cancel(&denied.request_id).unwrap();
+    let unexpected = |_: &str, _: &str| -> Option<Secret> { panic!("unexpected credential read") };
+    assert_eq!(
+        ready
+            .deliver_with_key(&chats, &denied, true, unexpected)
+            .await,
+        Err(Fault::Cancelled)
+    );
+    for (host, model) in [(HOST, "echo"), ("other.example.com", "success")] {
+        let changed = ready.preview(&chats, host, model);
+        assert_eq!(
+            ready.deliver_with_key(&chats, &changed, true, &read).await,
+            Err(Fault::Credential)
+        );
+    }
+    let approved = ready.preview(&chats, HOST, "success");
+    assert_eq!(
+        ready.deliver_with_key(&chats, &approved, true, read).await,
+        Ok("已收到".to_owned())
+    );
+    assert_eq!(peer.next().await, "success");
+    assert_eq!(
+        ready
+            .deliver_with_key(&chats, &approved, true, unexpected)
+            .await,
+        Err(Fault::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn approved_delivery_reads_only_the_matching_key() {
+    let mut peer = Peer::start();
+    let ready: Ready = serde_json::from_str(&peer.next().await).unwrap();
+    let url = format!("https://{HOST}:{}/v1/chat/completions", ready.port);
+    verify_scoped_delivery(&mut peer, &ready, |destination, model| {
+        (destination == url && model == "success").then(|| Secret::synthetic(SYNTHETIC))
+    })
+    .await;
+    peer.finish().await;
+}
+
+#[cfg(feature = "hosted-vault-test")]
+#[tokio::test]
+async fn hosted_vault_approved_delivery() {
+    use crate::credentials::Target;
+
+    let mut peer = Peer::start();
+    let ready: Ready = serde_json::from_str(&peer.next().await).unwrap();
+    let url = format!("https://{HOST}:{}/v1/chat/completions", ready.port);
+    let (target, cleanup) = Target::hosted_api_fixture(&url, "success", SYNTHETIC);
+    verify_scoped_delivery(&mut peer, &ready, |destination, model| {
+        target(destination, model).read().unwrap()
+    })
+    .await;
+    peer.finish().await;
+    drop(cleanup);
+    assert!(target(&url, "success").read().unwrap().is_none());
 }
 
 #[tokio::test]
