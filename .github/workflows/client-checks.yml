@@ -241,7 +241,7 @@ jobs:
           }
           $setup = $packages[0].FullName
           (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
-          # Do not start the app. Verify the installed payload against the fresh build.
+          # Verify the installed payload before starting the application.
           $destination = Join-Path $env:RUNNER_TEMP 'mistport-installed'
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mistport SSH'
           if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $destination) -or
@@ -253,12 +253,21 @@ jobs:
           $installed = Join-Path $destination 'mistport-ssh.exe'
           node tests/installed-bundle.mjs (Join-Path $release 'mistport-ssh.exe') $installed
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $remove = Get-Item -LiteralPath (Join-Path $destination 'uninstall.exe') -ErrorAction Stop
-          if ($remove.PSIsContainer -or $remove.Length -le 0 -or $remove.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-            throw 'Unexpected NSIS uninstaller'
+          try {
+            $inventory = & ./tests/installed-startup.ps1
+            if ($inventory.Hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Missing startup check result' }
+          } finally {
+            $remove = Get-Item -LiteralPath (Join-Path $destination 'uninstall.exe') -ErrorAction Stop
+            if ($remove.PSIsContainer -or $remove.Length -le 0 -or $remove.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+              throw 'Unexpected NSIS uninstaller'
+            }
+            $uninstall = Start-Process -FilePath $remove.FullName -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru -Wait
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $installed) -or
+                (Get-ChildItem -LiteralPath $destination -Force | Where-Object Name -ne 'uninstall.exe')) {
+              throw 'NSIS uninstallation failed'
+            }
           }
-          $uninstall = Start-Process -FilePath $remove.FullName -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru -Wait
-          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $installed) -or
-              (Get-ChildItem -LiteralPath $destination -Force | Where-Object Name -ne 'uninstall.exe')) {
-            throw 'NSIS uninstallation failed'
+          if ((Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash -cne $inventory.Hash) {
+            throw 'Uninstall changed the saved inventory'
           }
+          Write-Output 'NSIS uninstall: application removed and user inventory preserved'
