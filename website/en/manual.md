@@ -17,7 +17,9 @@ The desktop development build sends keystrokes directly to the remote host. Afte
 
 Press **Ctrl + F** to search the current terminal’s output. In the search box, **Enter** moves to the next match and **Shift + Enter** to the previous one. Press **Esc** to close search. Keystrokes then go to the live terminal again.
 
-Review the whole line before pasting. The client blocks pasted text containing line breaks or control characters. If the text is too long, review it in smaller sections and check the target and order before entering each one.
+In the desktop development build, open **更多操作** (More actions) on the terminal tab bar and choose **复制终端内容** (Copy terminal contents). **已复制终端内容** confirms that the system clipboard now holds the text of the active terminal buffer, including retained scrollback. Even if you select one line, this menu action copies the entire buffer. [Check for sensitive output](./privacy.md#terminal-clipboard) before sharing.
+
+To paste into a live terminal, review the full line locally and check the destination host. Click inside the terminal and press **Ctrl + V**. The text goes directly to the remote program. The client blocks pasted text containing line breaks or control characters. If the text is too long, review it in smaller sections and check the target and order before entering each one.
 
 ## Reconnect in the desktop development build
 

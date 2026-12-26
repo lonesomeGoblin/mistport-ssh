@@ -31,6 +31,12 @@ The first terminal attachment records the latest login. Renaming or favoriting p
 
 Live terminal input goes to the selected host. Returning to the directory keeps the connection open. After disconnecting, output remains visible in the window. The app does not log terminal contents locally. Close the window after testing and handle saved credentials according to your test environment’s rules.
 
+## Terminal and system clipboard {#terminal-clipboard}
+
+**复制终端内容** (Copy terminal contents) can put addresses, usernames and logs that have scrolled off screen on the system clipboard. Avoid this action when the output contains sensitive information. For troubleshooting, share only the excerpts you need and redact them first.
+
+If you see **复制失败** (Copy failed), the clipboard may still hold text from an earlier copy. Check its contents locally before pasting into a remote terminal or a public issue.
+
 ## Desktop files and monitoring
 
 The Files view reads directory entries and selected files over the signed-in connection. Saving, renaming and deleting change remote data. Transfers use local files chosen through native dialogs. Downloads create a temporary file in the destination folder. Drafts and the queue stay in memory. Save edits or cancel transfers before exiting.
