@@ -153,8 +153,62 @@ try {
       }
       await checkWidth()
     }
+    // A stale hash map can point to a removed module even after the router
+    // retries. Keep the first-load (.lean.js) assets and HTML available.
+    async function recoverPage(name, target, link, content) {
+      const chunk = prefix + 'assets/' + (locale ? 'en_' : '') + name + '.md.'
+      let blocked = 0
+      let documents = 0
+      let maps = 0
+      const count = (request) => {
+        if (request.isNavigationRequest() && request.url() === target) documents++
+        if (request.url() === origin + prefix + 'hashmap.json') maps++
+      }
+      page.on('request', count)
+      const removed = (url) =>
+        url.origin === origin &&
+        url.pathname.startsWith(chunk) &&
+        url.pathname.endsWith('.js') &&
+        !url.pathname.endsWith('.lean.js')
+      await page.route(removed, (route) => {
+        blocked++
+        return route.abort('failed')
+      })
+      await link.click()
+      await page.waitForURL(target)
+      await content.waitFor()
+      await page.waitForLoadState('networkidle')
+      page.off('request', count)
+      await page.unroute(removed)
+      assert(blocked > 0)
+      assert.equal(maps, 1)
+      assert.equal(documents, 1)
+      await checkWidth()
+    }
+
+    await page.goto(base + 'start.html')
+    await recoverPage(
+      'manual',
+      base + 'manual.html',
+      page.locator('.vp-doc a[href$="/manual.html"]').first(),
+      page.locator('.vp-doc h1', { hasText: locale ? 'Workbench guide' : '工作台手册' }),
+    )
+
+    let missingDocuments = 0
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.url() === base + 'missing.html') missingDocuments++
+    })
     await page.goto(base + 'missing.html')
     await page.getByText('未找到页面 · Page not found', { exact: true }).waitFor()
+    await page.waitForLoadState('networkidle')
+    assert.equal(missingDocuments, 1)
+    await recoverPage(
+      'index',
+      base,
+      page.getByRole('link', { name: '返回首页 · Home' }),
+      page.locator('.guide'),
+    )
+    console.log(locale || 'zh/', width, 'manual and home recovered after stale map retry')
     console.log(locale || 'zh/', width, 'home, keyboard, search, 404 OK')
     await context.close()
   }
