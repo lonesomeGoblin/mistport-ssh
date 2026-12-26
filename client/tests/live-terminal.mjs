@@ -1,8 +1,91 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
 import vue from '@vitejs/plugin-vue'
 import { build } from 'vite'
 import { isolated, launch } from './browser.mjs'
+
+// A regular browser may share the desktop clipboard. Only opt in with
+// Playwright's standalone headless shell and verify it before any copy.
+async function testClipboard({ browser, page, textarea, events, write }) {
+  const session = await browser.newBrowserCDPSession()
+  const { arguments: args } = await session.send('Browser.getBrowserCommandLine')
+  assert.match(args[0], /[\\/]chrome-headless-shell(?:\.exe)?$/)
+  await session.detach()
+
+  const source = await page.evaluateHandle(() => {
+    const field = document.createElement('textarea')
+    document.body.prepend(field)
+    return field
+  })
+  const paste = async (text, { problem, bracketed } = {}) => {
+    await source.fill(text)
+    await source.selectText()
+    await page.keyboard.press('Control+c')
+    await textarea.focus()
+    const before = await events()
+    await page.keyboard.press('Control+v')
+    const after = await events()
+    const expected = bracketed ? '\x1b[200~' + text + '\x1b[201~' : text
+    assert.deepEqual(
+      after.notifications.slice(before.notifications.length),
+      problem ? [problem] : [],
+    )
+    assert.deepEqual(
+      after.input,
+      problem ? before.input : [...before.input, ...Buffer.from(expected)],
+    )
+  }
+
+  const tooLong = '粘贴内容过长，请分段输入'
+  const forbidden = '已阻止粘贴多行文本或控制字符'
+  // 16 KiB including both six-byte delimiters in bracketed mode.
+  const limit = '港'.repeat(5461) + 'a'
+  const wrappedLimit = limit.slice(4)
+  await paste('雾港 é🚢')
+  await paste(limit)
+  await paste(limit + 'b', { problem: tooLong })
+  await paste('首行\n次行', { problem: forbidden })
+  await paste('ab\u202ecd', { problem: forbidden })
+  await write('\x1b[?2004h')
+  await paste('中文', { bracketed: true })
+  await paste(wrappedLimit, { bracketed: true })
+  await paste(wrappedLimit + 'c', { problem: tooLong })
+  await paste('首行\n次行', { problem: forbidden })
+  await write('\x1b[?2004l')
+  await paste('正常')
+  await source.evaluate((field) => field.remove())
+  await source.dispose()
+  console.log('Isolated shell: trusted plain and bracketed clipboard pastes OK')
+}
+
+async function testDrop(screen, session) {
+  const bounds = await screen.boundingBox()
+  assert.ok(bounds)
+  // Confirm a real drop reached the terminal, even when it emits no bytes.
+  await screen.evaluate((element) => {
+    element.closest('.term-mount').addEventListener(
+      'drop',
+      (event) => {
+        const matches = event.isTrusted && event.dataTransfer?.getData('text/plain') === 'drop-test'
+        element.dataset.blockedDrop = String(matches && event.defaultPrevented)
+      },
+      { capture: true, once: true },
+    )
+  })
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await session.send('Input.dispatchDragEvent', {
+      type,
+      x: bounds.x + 12,
+      y: bounds.y + 10,
+      data: {
+        items: [{ mimeType: 'text/plain', data: 'drop-test', kind: 'string' }],
+        dragOperationsMask: 1,
+      },
+    })
+  }
+  assert.equal(await screen.getAttribute('data-blocked-drop'), 'true')
+}
 
 // Build the actual Vue component in memory with no desktop bridge or production test entry.
 const harness = `
@@ -42,7 +125,10 @@ const { output } = await build({
   ],
   build: { write: false, rolldownOptions: { input: 'virtual:live' } },
 })
-const browser = await launch()
+const clipboard = process.argv.includes('--isolated-clipboard')
+const browser = clipboard
+  ? await chromium.launch({ headless: true, chromiumSandbox: true, args: ['--enable-automation'] })
+  : await launch()
 try {
   const { page, context, errors } = await isolated(browser, 'about:blank')
   await page.setContent(
@@ -244,6 +330,19 @@ try {
     typed.push(...Buffer.from('二'))
     assert.deepEqual((await events()).input, typed)
   }
+  // Replay the browser events for a dead acute accent followed by E.
+  const dead = { key: 'Dead', code: 'Quote', windowsVirtualKeyCode: 222 }
+  await ime.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...dead })
+  await ime.send('Input.dispatchKeyEvent', { type: 'keyUp', ...dead })
+  assert.deepEqual((await events()).input, typed)
+  const accented = { key: 'é', code: 'KeyE', windowsVirtualKeyCode: 69 }
+  await ime.send('Input.dispatchKeyEvent', { type: 'keyDown', ...accented, text: 'é' })
+  await ime.send('Input.dispatchKeyEvent', { type: 'keyUp', ...accented })
+  typed.push(...Buffer.from('é'))
+  assert.deepEqual((await events()).input, typed)
+
+  await testDrop(screen, ime)
+  assert.deepEqual((await events()).input, typed)
   await ime.detach()
   await page.keyboard.insertText('返')
   await page.keyboard.insertText('回')
@@ -263,12 +362,14 @@ try {
   await page.keyboard.insertText('拒绝\u2028换行')
   await page.keyboard.insertText('拒绝\u202e方向')
   assert.deepEqual((await events()).input, typed)
+  if (clipboard) await testClipboard({ browser, page, textarea, events, write })
+  const beforeStop = clipboard ? (await events()).input : typed
   // xterm consumes the first output after a keystroke synchronously. Drain that
   // write so the disposal case below exercises a genuinely pending callback.
   await write('\x1b[0m')
   await setState({ stopped: true })
   await page.keyboard.press('b')
-  assert.deepEqual((await events()).input, typed)
+  assert.deepEqual((await events()).input, beforeStop)
   assert.equal(await textarea.evaluate((field) => field.readOnly), true)
   await page.evaluate(() => window.harness.terminal.clear())
   await page.locator('#copy').click()

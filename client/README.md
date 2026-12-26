@@ -34,6 +34,17 @@ Static captures use a common cold-start timeline. In S01 both drivers pause the 
 
 Ship both third-party notice files with the web assets. The supplement includes the upstream license for the three css-render packages. Native dependency notices require a separate review.
 
+### 终端输入 · Terminal input
+
+默认 Edge 测试验证重音键事件、中文组合输入、文本拖放拦截和伪造粘贴拒绝。额外的 Ctrl+C/V 测试只运行在 Playwright 独立的 Chrome Headless Shell 中，使用进程内剪贴板。首次运行需要下载配套的测试浏览器。它验证普通粘贴、括号粘贴、UTF-8 字节上限及危险字符拦截。实体键盘、系统输入法及安装版的 Windows 剪贴板仍需在隔离桌面上验证。
+
+The default Edge run checks dead-key events, Chinese composition, blocked text drops and synthetic paste rejection. The additional Ctrl+C/V test uses the in-memory clipboard in Playwright’s standalone Chrome Headless Shell. It checks plain and bracketed paste, UTF-8 byte limits and rejected characters. Verify physical keyboards, system input methods and the installed app’s Windows clipboard separately on an isolated desktop.
+
+```powershell
+pnpm --dir client exec playwright-core install --only-shell chromium
+pnpm --dir client exec node tests/live-terminal.mjs --isolated-clipboard
+```
+
 ## Windows 桌面开发 · Desktop development
 
 需 Rust MSVC 工具链、C++ Build Tools、Windows SDK 和 WebView2。先检查 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/)。仅有开发测试包，不分发开发二进制。Do not distribute development binaries. Use distinct Cargo output trees for the two modes.
