@@ -102,7 +102,23 @@ fn identity() -> (Arc<server::Config>, HostKey) {
     )
 }
 
-fn exercise(stage: &str, port: u16, key: &HostKey, previous: Option<&HostKey>) {
+fn change_installation(action: &str) {
+    let result = Command::new("pwsh.exe")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            "../tests/installed-package.ps1",
+            "-Action",
+            action,
+        ])
+        .status()
+        .unwrap();
+    assert!(result.success(), "package transition failed: {action}");
+}
+
+fn exercise(stage: &str, port: u16, key: &HostKey, previous: Option<&HostKey>, after: i64) {
     let mut ui = Command::new("pwsh.exe");
     ui.current_dir(env!("CARGO_MANIFEST_DIR"))
         .args([
@@ -116,7 +132,9 @@ fn exercise(stage: &str, port: u16, key: &HostKey, previous: Option<&HostKey>) {
         .arg("-Port")
         .arg(port.to_string())
         .arg("-Fingerprint")
-        .arg(&key.fingerprint);
+        .arg(&key.fingerprint)
+        .arg("-After")
+        .arg(after.to_string());
     if let Some(previous) = previous {
         ui.arg("-Previous").arg(&previous.fingerprint);
     }
@@ -168,26 +186,35 @@ async fn hosted_installed_login() {
         let events = events.clone();
         let password = password.clone();
         async move {
-            // First trust, restart probe, pinned login, rotation probe.
-            // Wait for each TCP session to end before serving the next.
-            for (index, config) in [original.clone(), original.clone(), original, changed]
-                .into_iter()
-                .enumerate()
-            {
+            // First trust, then a probe and a pinned login on each installation.
+            // No probe, including the final rotation, can authenticate.
+            let exchanges = [
+                (&original, false),
+                (&original, false),
+                (&original, true),
+                (&original, false),
+                (&original, true),
+                (&original, false),
+                (&original, true),
+                (&changed, false),
+            ];
+            for (config, login) in exchanges {
                 let (socket, _) = listener.accept().await.unwrap();
                 let peer = Peer {
                     events: events.clone(),
-                    password: (index == 2).then(|| password.clone()),
+                    password: login.then(|| password.clone()),
                     pty: None,
                 };
-                let (_handle, session) = server::start_stream(config, socket, peer).await.unwrap();
+                let (_handle, session) = server::start_stream(config.clone(), socket, peer)
+                    .await
+                    .unwrap();
                 // Probes reject key exchange by design, and exit can close TCP abruptly.
                 let _ = timeout(Duration::from_secs(60), session).await.unwrap();
             }
         }
     });
 
-    exercise("Trust", port, &key, None);
+    exercise("Trust", port, &key, None, 0);
     assert_eq!(events.attempts.load(SeqCst), 0);
     let host = inventory(&path, port, &key);
     assert_eq!(host.order, 0);
@@ -204,19 +231,32 @@ async fn hosted_installed_login() {
     cleanup.must_exist = true;
     assert!(target.read().unwrap().unwrap().expose() == password.expose());
 
-    exercise("Login", port, &key, None);
-    assert_eq!(events.attempts.load(SeqCst), 1);
-    assert_eq!(events.shells.load(SeqCst), 1);
-    let connected = inventory(&path, port, &key);
-    assert!(connected.id == host.id && connected.order > 0);
+    let mut connected = host;
+    for (index, action) in [None, Some("Upgrade"), Some("Rollback")]
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(action) = action {
+            change_installation(action);
+            assert!(inventory(&path, port, &key) == connected);
+            assert!(target.read().unwrap().unwrap().expose() == password.expose());
+        }
+        exercise("Login", port, &key, None, connected.order);
+        assert_eq!(events.attempts.load(SeqCst), index + 1);
+        assert_eq!(events.shells.load(SeqCst), index + 1);
+        let updated = inventory(&path, port, &key);
+        assert!(updated.order > connected.order);
+        connected.order = updated.order;
+        assert!(updated == connected);
+    }
 
-    exercise("Changed", port, &rotated, Some(&key));
+    exercise("Changed", port, &rotated, Some(&key), 0);
     timeout(Duration::from_secs(10), service)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(events.attempts.load(SeqCst), 1);
-    assert_eq!(events.shells.load(SeqCst), 1);
+    assert_eq!(events.attempts.load(SeqCst), 3);
+    assert_eq!(events.shells.load(SeqCst), 3);
     assert!(inventory(&path, port, &key) == connected);
     let bytes = std::fs::read(path).unwrap();
     assert!(

@@ -223,39 +223,52 @@ jobs:
           $env:MISTPORT_ARCHIVES = Join-Path $env:RUNNER_TEMP 'mistport-archives'
           $target = Join-Path $env:RUNNER_TEMP 'mistport-package'
           $env:CARGO_TARGET_DIR = (New-Item -ItemType Directory -Path $target -ErrorAction Stop).FullName
-          pnpm.exe exec tauri build --bundles nsis --config src-tauri/tauri.nsis.conf.json '--' --frozen
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # The preflight can create a cache. A post-build check must only reuse it.
-          if (-not (Test-Path -LiteralPath (Join-Path $target '.tauri') -PathType Container)) {
-            throw 'Missing NSIS tool cache after build'
+          . ./tests/installed-runner.ps1
+          . ./tests/nsis-package.ps1
+          $baseVersion = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
+          $release = Join-Path $target 'release'
+          $config = 'src-tauri/tauri.nsis.conf.json'
+          foreach ($slot in 'baseline', 'upgrade') {
+            $version = $baseVersion
+            if ($slot -eq 'upgrade') {
+              # Same reviewed sources and dependency inventory. Only the test
+              # installation version changes. Neither build is distributed.
+              $version = Get-MistportUpgradeVersion $baseVersion
+              $overlay = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json -AsHashtable
+              $overlay['version'] = $version
+              $config = Join-Path $target 'upgrade.json'
+              $overlay | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
+            }
+            pnpm.exe exec tauri build --bundles nsis --config $config '--' --frozen
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (-not (Test-Path -LiteralPath (Join-Path $target '.tauri') -PathType Container)) {
+              throw 'Missing NSIS tool cache after build'
+            }
+            python -I -B tools/nsis_cache.py
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python -I -B tools/native_inventory.py --check
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            pnpm.exe run production
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $packages = @(Get-ChildItem -LiteralPath (Join-Path $release 'bundle/nsis') -Force)
+            if ($packages.Count -ne 1 -or $packages[0].Name -cne "Mistport SSH_${version}_x64-setup.exe") {
+              throw 'Unexpected NSIS output'
+            }
+            $null = Get-MistportFileHash $packages[0].FullName
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $target $slot) -ErrorAction Stop).FullName
+            Move-Item -LiteralPath $packages[0].FullName -Destination $folder
+            Copy-Item -LiteralPath (Join-Path $release 'mistport-ssh.exe') -Destination $folder
+            $build = Get-MistportPackage $folder 'Mistport SSH' 'mistport-ssh.exe' $version
+            Write-Output "NSIS $slot $version SHA256 $($build.SetupHash)"
+            if ($slot -eq 'baseline') {
+              $env:MISTPORT_BASE_SETUP = $build.SetupHash
+              $env:MISTPORT_BASE_SOURCE = $build.SourceHash
+            } else {
+              $env:MISTPORT_NEXT_SETUP = $build.SetupHash
+              $env:MISTPORT_NEXT_SOURCE = $build.SourceHash
+            }
           }
-          python -I -B tools/nsis_cache.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -I -B tools/native_inventory.py --check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm.exe run production
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $release = Join-Path $env:CARGO_TARGET_DIR 'release'
-          $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
-          $packages = @(Get-ChildItem -LiteralPath (Join-Path $release 'bundle/nsis') -Force)
-          if ($packages.Count -ne 1 -or $packages[0].Name -cne "Mistport SSH_${version}_x64-setup.exe" -or
-              $packages[0].PSIsContainer -or $packages[0].Length -le 0 -or $packages[0].Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-            throw 'Unexpected NSIS output'
-          }
-          $setup = $packages[0].FullName
-          (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
-          # Verify the installed payload before starting the application.
-          $destination = Join-Path $env:RUNNER_TEMP 'mistport-installed'
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mistport SSH'
-          if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $destination) -or
-              (Get-Process -Name mistport-ssh -ErrorAction SilentlyContinue)) { throw 'Expected a clean runner' }
-          $install = Start-Process -FilePath $setup -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru -Wait
-          if ($install.ExitCode -ne 0 -or (Get-ItemProperty -LiteralPath $key).DisplayName -cne 'Mistport SSH') {
-            throw 'NSIS installation failed'
-          }
-          $installed = Join-Path $destination 'mistport-ssh.exe'
-          node tests/installed-bundle.mjs (Join-Path $release 'mistport-ssh.exe') $installed
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./tests/installed-package.ps1 -Action Install
           try {
             $inventory = & ./tests/installed-startup.ps1
             if ($inventory.Hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Missing startup check result' }
@@ -270,15 +283,7 @@ jobs:
             $result
             $inventory.Hash = (Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash
           } finally {
-            $remove = Get-Item -LiteralPath (Join-Path $destination 'uninstall.exe') -ErrorAction Stop
-            if ($remove.PSIsContainer -or $remove.Length -le 0 -or $remove.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-              throw 'Unexpected NSIS uninstaller'
-            }
-            $uninstall = Start-Process -FilePath $remove.FullName -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru -Wait
-            if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $installed) -or
-                (Get-ChildItem -LiteralPath $destination -Force | Where-Object Name -ne 'uninstall.exe')) {
-              throw 'NSIS uninstallation failed'
-            }
+            & ./tests/installed-package.ps1 -Action Remove
           }
           if ((Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash -cne $inventory.Hash) {
             throw 'Uninstall changed the saved inventory'

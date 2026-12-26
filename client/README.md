@@ -139,19 +139,23 @@ The current lockfile uses these supplements for crates missing license texts.
 - `selectors` uses the MPL-2.0 text shipped by `cssparser`. The notice index links each exact crate source including MPL-covered code.
 - WebView2 Rust bindings use the identical MIT license from the locked [bindings and sys](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [macros](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE) revisions. The Microsoft SDK license and notices accompany the matched loader separately.
 
-维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。Windows 无障碍测试分两步进行。
+维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。Windows 无障碍测试分四步进行。
 
 1. 保存虚构的离线配置，正常退出再启动，核对未连接状态、零终端、配置回读、空指纹和空登录历史。
-2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试为新配置、随机端口和已核验密钥对应的空凭据项预置随机密码。重启后用已保存的密码登录，核对终端和登录记录。再次重启时服务更换密钥，客户端须阻断连接，原指纹和登录时间保持不变。测试删除临时凭据并复查。
+2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试在绑定新配置、随机端口和已核验密钥的空凭据项中预置随机密码。重启后使用该密码登录。
+3. 使用同一提交构建的较高版本测试包原地升级，确认覆盖降级被拒绝，再登录。卸载高版本并装回基准包后，第三次用同一凭据登录。每次切换检查安装文件、注册信息及主机库哈希，每次登录须新建一个终端并更新成功时间。
+4. 更换服务密钥再启动，客户端须阻断连接，原指纹和登录时间保持不变。测试删除临时凭据并复查。
 
-卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。原生凭据输入与保存授权、升级、回滚和正式发布另行验收。
+卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。第二份测试包只调整 Tauri 安装版本，沿用原始源码、Cargo 版本与依赖清单。原生凭据输入与保存授权、跨代码版本迁移和正式候选另行验收。
 
-For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files. Windows UI Automation then runs two checks.
+For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files. Windows UI Automation then exercises the following sequence.
 
 1. Save a synthetic offline profile and restart normally. Verify the offline state, zero terminals, restored profile and empty trust and login history.
-2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with the saved password. Verify the terminal and login record. Rotate the server key for the next launch and require the client to block access without changing the previous fingerprint or login time. Delete the temporary credential and verify its removal.
+2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with that password.
+3. Upgrade in place with a higher test version from the same commit, confirm that an in-place downgrade is blocked and sign in again. Uninstall the higher version, reinstall the baseline and sign in a third time with the same credential. Check installed files, registry entries and the inventory digest across transitions. Each login must open a new terminal and advance the last successful login time.
+4. Rotate the server key and restart. Require the client to block access without changing the previous fingerprint or login time. Delete the temporary credential and verify its removal.
 
-After uninstall, CI checks that the executable is gone and the inventory digest is unchanged. It logs the installer SHA-256 without uploading the package. Native prompts and consent to save, upgrades, rollback and release verification require separate tests.
+After uninstall, CI checks that the executable is gone and the inventory digest is unchanged. It logs the installer SHA-256 without uploading the package. The second test package changes only the Tauri installation version. Both share the same sources, Cargo version and dependency inventory. Native prompts, consent to save, migrations between revisions and release candidates require separate tests.
 
 ### 打包与安装 · Build and install
 

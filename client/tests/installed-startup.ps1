@@ -3,19 +3,12 @@ param(
   [ValidateSet('Offline', 'Trust', 'Login', 'Changed')][string]$Stage = 'Offline',
   [int]$Port,
   [string]$Fingerprint,
-  [string]$Previous
+  [string]$Previous,
+  [long]$After = 0
 )
 
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -cne 'true' -or $env:MISTPORT_PACKAGE_RUNNER -cne 'github-hosted' -or
-    $env:GITHUB_REPOSITORY -cne 'lonesomeGoblin/mistport-ssh' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-    $env:GITHUB_REF -cne 'refs/heads/develop') {
-  throw 'Installed startup is restricted to disposable develop runners'
-}
-if ($env:WEBVIEW2_USER_DATA_FOLDER -or $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -or
-    (Get-Process -Name mistport-ssh -ErrorAction SilentlyContinue)) {
-  throw 'Expected an isolated WebView2 environment'
-}
+. "$PSScriptRoot/installed-runner.ps1"
 . "$PSScriptRoot/desktop-window.ps1"
 
 function Confirm-OfflineProfile($Window) {
@@ -56,7 +49,7 @@ with closing(sqlite3.connect(uri, uri=True)) as db:
 }
 
 # The terminal can render before pty_stream commits the successful login.
-function Wait-MistportHistory([string]$Database, [int]$Port) {
+function Wait-MistportHistory([string]$Database, [int]$Port, [long]$After) {
   @'
 from contextlib import closing
 from pathlib import Path
@@ -65,16 +58,16 @@ import sys
 import time
 
 query = """SELECT 1 FROM profiles p JOIN profile_logins l ON l.profile_id = p.id
-           WHERE p.host = '127.0.0.1' AND p.port = ? AND p.username = 'tester' AND l.login_ms > 0"""
+           WHERE p.host = '127.0.0.1' AND p.port = ? AND p.username = 'tester' AND l.login_ms > ?"""
 uri = Path(sys.argv[1]).as_uri() + "?mode=ro"
 with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
     db.execute("PRAGMA trusted_schema=OFF")
     deadline = time.monotonic() + 10
-    while not db.execute(query, (int(sys.argv[2]),)).fetchone():
+    while not db.execute(query, (int(sys.argv[2]), int(sys.argv[3]))).fetchone():
         if time.monotonic() >= deadline:
             raise SystemExit("Missing committed terminal login")
         time.sleep(0.1)
-'@ | python -I -B - $Database $Port
+'@ | python -I -B - $Database $Port $After
   if ($LASTEXITCODE) { throw 'Login history check failed' }
 }
 
@@ -102,7 +95,7 @@ if ($Stage -eq 'Offline') {
   $hash = Test-MistportRestart $installed $profileRoot
   return [pscustomobject]@{ Database = Join-Path $profileRoot 'profiles.sqlite3'; Hash = $hash }
 }
-if ($env:MISTPORT_VAULT_RUNNER -cne 'github-hosted' -or $Port -lt 1 -or $Port -gt 65535 -or
+if ($After -lt 0 -or $Port -lt 1 -or $Port -gt 65535 -or
     $Fingerprint -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$') {
   throw 'Invalid loopback fixture'
 }
@@ -123,5 +116,5 @@ Start-MistportDesktop $installed {
   foreach ($label in '已连接', '1 个终端', '开发版 · SSH 直连') {
     $null = Wait-MistportControl $Window $label
   }
-  Wait-MistportHistory (Join-Path $profileRoot 'profiles.sqlite3') $Port
+  Wait-MistportHistory (Join-Path $profileRoot 'profiles.sqlite3') $Port $After
 }
