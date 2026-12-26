@@ -165,44 +165,7 @@ jobs:
           cargo test --manifest-path $manifest --frozen --features hosted-agent-test --no-run
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-          $service = Get-CimInstance Win32_Service -Filter "Name='ssh-agent'"
-          $binary = [Environment]::ExpandEnvironmentVariables($service.PathName.Trim('"'))
-          $allowed = @("$env:SystemRoot\System32\OpenSSH\ssh-agent.exe", "$env:ProgramFiles\OpenSSH\ssh-agent.exe")
-          if ($binary -notin $allowed -or $service.State -ne 'Stopped' -or $service.StartMode -notin 'Disabled', 'Manual') {
-            throw 'Expected a stopped inbox OpenSSH Agent'
-          }
-          $signature = Get-AuthenticodeSignature -LiteralPath $binary
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
-            throw 'Unexpected Agent signature'
-          }
-          (Get-Item -LiteralPath $binary).VersionInfo.FileVersion
-          try {
-            if ($service.StartMode -eq 'Disabled') { Set-Service -Name ssh-agent -StartupType Manual }
-            Start-Service -Name ssh-agent
-            $case = 'ssh::transport::agent_tests::hosted_agent_loopback'
-            $result = cargo test --manifest-path $manifest --frozen --features hosted-agent-test $case -- --exact
-            if ($LASTEXITCODE) {
-              # Print only exact, static failure labels. Never dump captured test output.
-              $labels = @(
-                'refusing Agent access', 'expected a fresh Agent', 'Agent binding probe failed',
-                'test identity was not confirmed', 'Agent cleanup failed',
-                'Agent removal was not confirmed', 'bound Agent login failed',
-                'agent login did not finish'
-              )
-              foreach ($label in $labels) {
-                if ($result -ccontains $label) { throw $label }
-              }
-              throw 'Windows Agent test failed'
-            }
-            if ($result -cnotcontains "test $case ... ok") { throw 'Missing Agent test result' }
-            $result
-          } finally {
-            try {
-              Stop-Service -Name ssh-agent -ErrorAction Stop
-            } finally {
-              if ($service.StartMode -eq 'Disabled') { Set-Service -Name ssh-agent -StartupType Disabled }
-            }
-          }
+          & ./tests/hosted-agent.ps1 -Stage Transport
 
       - name: Build the desktop application without an installer
         env:
@@ -216,6 +179,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         env:
           CARGO_NET_OFFLINE: 'true'
+          MISTPORT_AGENT_RUNNER: ${{ runner.environment }}
           MISTPORT_PACKAGE_RUNNER: ${{ runner.environment }}
           MISTPORT_VAULT_RUNNER: ${{ runner.environment }}
         run: |
@@ -281,6 +245,7 @@ jobs:
             if ($LASTEXITCODE) { throw 'Installed loopback login failed' }
             if ($result -cnotcontains "test $case ... ok") { throw 'Missing installed SSH test result' }
             $result
+            & ./tests/hosted-agent.ps1 -Stage Installed
             $inventory.Hash = (Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash
           } finally {
             & ./tests/installed-package.ps1 -Action Remove

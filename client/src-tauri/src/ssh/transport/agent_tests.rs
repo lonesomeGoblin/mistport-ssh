@@ -22,8 +22,11 @@ fn key() -> PrivateKey {
 }
 
 struct Login {
-    expected: PublicKey,
+    expected: Option<PublicKey>,
     offered: Arc<AtomicBool>,
+    signed: Arc<AtomicBool>,
+    pty: Option<russh::ChannelId>,
+    shell: Option<oneshot::Sender<()>>,
 }
 
 impl server::Handler for Login {
@@ -35,7 +38,11 @@ impl server::Handler for Login {
         _: server::PublicKeyOffer<'_>,
     ) -> Result<server::Auth, Self::Error> {
         self.offered.store(true, Ordering::SeqCst);
-        Ok(server::Auth::Accept)
+        if self.expected.is_some() {
+            Ok(server::Auth::Accept)
+        } else {
+            Ok(server::Auth::reject())
+        }
     }
 
     async fn auth_publickey(
@@ -43,11 +50,60 @@ impl server::Handler for Login {
         user: &str,
         verified: server::VerifiedPublicKey<'_>,
     ) -> Result<server::Auth, Self::Error> {
-        if user == "tester" && verified.public_key == &self.expected {
+        // A signed request can arrive without a preceding public-key offer.
+        self.signed.store(true, Ordering::SeqCst);
+        if user == "tester" && self.expected.as_ref() == Some(verified.public_key) {
             Ok(server::Auth::Accept)
         } else {
             Ok(server::Auth::reject())
         }
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _: russh::Channel<server::Msg>,
+        reply: server::ChannelOpenHandle,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.shell.is_some() {
+            reply.accept().await;
+        }
+        Ok(())
+    }
+
+    async fn pty_request(
+        &mut self,
+        id: russh::ChannelId,
+        term: &str,
+        cols: u32,
+        rows: u32,
+        _: u32,
+        _: u32,
+        _: &[(russh::Pty, u32)],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.pty.is_some() || term != "xterm-256color" || cols == 0 || rows == 0 {
+            return session.channel_failure(id);
+        }
+        self.pty = Some(id);
+        session.channel_success(id)
+    }
+
+    async fn shell_request(
+        &mut self,
+        id: russh::ChannelId,
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.pty.take() != Some(id) {
+            return session.channel_failure(id);
+        }
+        let Some(shell) = self.shell.take() else {
+            return session.channel_failure(id);
+        };
+        // No OS shell or command execution.
+        session.channel_success(id)?;
+        let _ = shell.send(());
+        Ok(())
     }
 }
 
@@ -160,8 +216,11 @@ async fn loopback(
     let host_key = host.public_key().clone();
     let offered = Arc::new(AtomicBool::new(false));
     let login = Login {
-        expected,
+        expected: Some(expected),
         offered: offered.clone(),
+        signed: Arc::default(),
+        pty: None,
+        shell: None,
     };
     let server = async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -190,6 +249,74 @@ async fn loopback(
     .await
     .expect("agent login did not finish");
     (result, offered.load(Ordering::SeqCst))
+}
+
+fn desktop_peer(
+    listener: TcpListener,
+    expected: PublicKey,
+) -> (HostKey, tokio::task::JoinHandle<()>) {
+    let host = key();
+    let pin = HostKey {
+        algorithm: "ssh-ed25519".into(),
+        fingerprint: host.public_key().fingerprint(HashAlg::Sha256).to_string(),
+    };
+    let mut config = server::Config::default();
+    config.keys.push(host);
+    let config = Arc::new(config);
+    let (shell, received) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        // The first connection may only probe the host. A separate connection
+        // must authenticate with the test key and open a single PTY.
+        for channel in [None, Some(shell)] {
+            let probe = channel.is_none();
+            let offered = Arc::new(AtomicBool::new(false));
+            let signed = Arc::new(AtomicBool::new(false));
+            let peer = Login {
+                expected: (!probe).then(|| expected.clone()),
+                signed: signed.clone(),
+                offered: offered.clone(),
+                pty: None,
+                shell: channel,
+            };
+            let (socket, _) = listener.accept().await.unwrap();
+            let (_handle, session) = server::start_stream(config.clone(), socket, peer)
+                .await
+                .unwrap();
+            let _ = timeout(Duration::from_secs(60), session).await.unwrap();
+            assert_eq!(offered.load(Ordering::SeqCst), !probe);
+            assert_eq!(signed.load(Ordering::SeqCst), !probe);
+        }
+        received.await.unwrap();
+    });
+    (pin, server)
+}
+
+#[tokio::test]
+async fn probe_then_bound_agent_login_opens_a_terminal() {
+    timeout(Duration::from_secs(10), async {
+        let identity = key();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (pin, server) = desktop_peer(listener, identity.public_key().clone());
+        let observed = probe("127.0.0.1", port, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(observed, pin);
+        let mut link = Link::pinned("127.0.0.1", port, observed).await.unwrap();
+        let binding = link.handle.agent_session_binding().unwrap().clone();
+        let (stream, pipe) = io::duplex(1024);
+        let (result, ()) = tokio::join!(
+            link.authenticate_agent("tester", AgentClient::connect(stream)),
+            agent(pipe, &binding, &identity, Case::WindowsSingle),
+        );
+        assert_eq!(result, Ok(true));
+        let sessions = crate::ssh::pty::Sessions::default();
+        sessions.start("agent".into(), link).await.unwrap();
+        drop(sessions);
+        server.await.unwrap();
+    })
+    .await
+    .expect("agent terminal did not finish");
 }
 
 async fn attempt(case: Case) -> Result<bool, ()> {
@@ -300,6 +427,25 @@ async fn only_an_explicit_empty_agent_reply_counts_as_empty() {
 #[cfg(all(windows, feature = "hosted-agent-test"))]
 #[tokio::test]
 async fn hosted_agent_loopback() {
+    with_hosted_identity(|public| async move {
+        let result = loopback(public, async |mut link, _| link.agent("tester").await).await;
+        assert!(
+            matches!(result, (Ok(true), true)),
+            "bound Agent login failed"
+        );
+    })
+    .await;
+}
+
+#[cfg(all(windows, feature = "hosted-agent-test"))]
+mod installed;
+
+#[cfg(all(windows, feature = "hosted-agent-test"))]
+async fn with_hosted_identity<F, Fut>(exercise: F)
+where
+    F: FnOnce(PublicKey) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
     use russh::keys::agent::AgentIdentity;
     for (name, value) in [
         ("GITHUB_ACTIONS", "true"),
@@ -356,12 +502,8 @@ async fn hosted_agent_loopback() {
     // Join before asserting, including on panic or a stalled loopback. Remove
     // only this synthetic key, even if the add acknowledgement was lost.
     let result = if matches_key {
-        Some(
-            tokio::spawn(loopback(public.clone(), async |mut link, _| {
-                link.agent("tester").await
-            }))
-            .await,
-        )
+        let expected = public.clone();
+        Some(tokio::spawn(async move { exercise(expected).await }).await)
     } else {
         None
     };
@@ -381,8 +523,5 @@ async fn hosted_agent_loopback() {
         matches!(removed, Ok(Ok(()))),
         "Agent removal was not confirmed"
     );
-    assert!(
-        matches!(result, Some(Ok((Ok(true), true)))),
-        "bound Agent login failed"
-    );
+    assert!(matches!(result, Some(Ok(()))), "bound Agent login failed");
 }

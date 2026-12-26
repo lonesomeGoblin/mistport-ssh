@@ -81,6 +81,13 @@ function Confirm-MistportLoginTarget($Window, [int]$Port) {
 
 function Add-MistportLoopback($Window, [int]$Port, [string]$Fingerprint) {
   Set-MistportConnection $Window 'Mistport loopback' '127.0.0.1' 'tester' $Port
+  Confirm-MistportTrust $Window $Port $Fingerprint
+  Invoke-MistportButton $Window '返回连接中心'
+  $null = Wait-MistportControl $Window "Mistport loopback tester@127.0.0.1:$Port"
+  $null = Wait-MistportControl $Window '0 个终端'
+}
+
+function Confirm-MistportTrust($Window, [int]$Port, [string]$Fingerprint) {
   Invoke-MistportButton $Window '保存并核验指纹' 'saveAndConnect'
   $null = Wait-MistportControl $Window '核对目标主机指纹' 'trust-title'
   foreach ($label in "127.0.0.1:$Port", 'ssh-ed25519', $Fingerprint) {
@@ -92,9 +99,14 @@ function Add-MistportLoopback($Window, [int]$Port, [string]$Fingerprint) {
   $toggle.Toggle()
   Invoke-MistportButton $Window '信任并继续'
   Confirm-MistportLoginTarget $Window $Port
-  Invoke-MistportButton $Window '返回连接中心'
-  $null = Wait-MistportControl $Window "Mistport loopback tester@127.0.0.1:$Port"
-  $null = Wait-MistportControl $Window '0 个终端'
+}
+
+function Confirm-MistportAgentTarget($Window, [int]$Port, [string]$Fingerprint) {
+  Set-MistportConnection $Window 'Mistport Agent' '127.0.0.1' 'tester' $Port
+  $tab = Wait-MistportControl $Window 'SSH Agent'
+  $tab.GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+  Confirm-MistportTrust $Window $Port $Fingerprint
+  $null = Wait-MistportControl $Window '使用系统 SSH Agent 中唯一的 Ed25519 身份登录。不会转发 Agent。'
 }
 
 function Open-MistportLoopback($Window, [int]$Port) {

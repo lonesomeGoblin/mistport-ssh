@@ -1,6 +1,6 @@
 # No global keystrokes. Only the hosted runner may attempt a saved login.
 param(
-  [ValidateSet('Offline', 'Trust', 'Login', 'Changed')][string]$Stage = 'Offline',
+  [ValidateSet('Offline', 'Trust', 'Login', 'Changed', 'Agent')][string]$Stage = 'Offline',
   [int]$Port,
   [string]$Fingerprint,
   [string]$Previous,
@@ -106,12 +106,17 @@ Start-MistportDesktop $installed {
     Add-MistportLoopback $Window $Port $Fingerprint
     return
   }
-  Open-MistportLoopback $Window $Port
-  if ($Stage -eq 'Changed') {
-    Confirm-MistportRotation $Window $Port $Previous $Fingerprint
-    return
+  if ($Stage -eq 'Agent') {
+    if ($env:MISTPORT_AGENT_RUNNER -cne 'github-hosted') { throw 'Expected a disposable Agent' }
+    Confirm-MistportAgentTarget $Window $Port $Fingerprint
+  } else {
+    Open-MistportLoopback $Window $Port
+    if ($Stage -eq 'Changed') {
+      Confirm-MistportRotation $Window $Port $Previous $Fingerprint
+      return
+    }
+    Confirm-MistportLoginTarget $Window $Port
   }
-  Confirm-MistportLoginTarget $Window $Port
   Invoke-MistportButton $Window '登录并打开终端'
   foreach ($label in '已连接', '1 个终端', '开发版 · SSH 直连') {
     $null = Wait-MistportControl $Window $label
