@@ -311,13 +311,11 @@ mod tests {
         }
     }
 
-    // Only random test names on a disposable runner may reach the vault.
-    // It is absent from normal builds, including the default test suite.
     #[cfg(feature = "hosted-vault-test")]
-    #[test]
-    fn hosted_vault_round_trip() {
-        use windows_sys::Win32::Security::Credentials::CredDeleteW;
+    mod installed;
 
+    #[cfg(feature = "hosted-vault-test")]
+    fn require_disposable_runner() {
         for (key, expected) in [
             ("GITHUB_ACTIONS", "true"),
             ("GITHUB_REPOSITORY", "lonesomeGoblin/mistport-ssh"),
@@ -330,37 +328,49 @@ mod tests {
                 "refusing vault access"
             );
         }
+    }
 
-        struct Cleanup {
-            name: Vec<u16>,
-            must_exist: bool,
+    #[cfg(feature = "hosted-vault-test")]
+    struct Cleanup {
+        name: Vec<u16>,
+        must_exist: bool,
+    }
+    #[cfg(feature = "hosted-vault-test")]
+    impl Cleanup {
+        fn for_empty(target: &Target) -> Self {
+            assert!(target.read().unwrap().is_none());
+            Self {
+                name: wide(&target.name),
+                must_exist: false,
+            }
         }
-        impl Cleanup {
-            fn for_empty(target: &Target) -> Self {
-                assert!(target.read().unwrap().is_none());
-                Self {
-                    name: wide(&target.name),
-                    must_exist: false,
+    }
+    #[cfg(feature = "hosted-vault-test")]
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            use windows_sys::Win32::Security::Credentials::CredDeleteW;
+            // SAFETY: The terminated, random name was checked empty before
+            // exercising even the paths that must never create a record.
+            if unsafe { CredDeleteW(self.name.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+                // SAFETY: Capture this thread's last error immediately.
+                if unsafe { GetLastError() } == ERROR_NOT_FOUND && !self.must_exist {
+                    return;
+                }
+                if std::thread::panicking() {
+                    eprintln!("temporary credential cleanup failed");
+                } else {
+                    panic!("temporary credential cleanup failed");
                 }
             }
         }
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                // SAFETY: The terminated, random name was checked empty before
-                // exercising even the paths that must never create a record.
-                if unsafe { CredDeleteW(self.name.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
-                    // SAFETY: Capture this thread's last error immediately.
-                    if unsafe { GetLastError() } == ERROR_NOT_FOUND && !self.must_exist {
-                        return;
-                    }
-                    if std::thread::panicking() {
-                        eprintln!("temporary credential cleanup failed");
-                    } else {
-                        panic!("temporary credential cleanup failed");
-                    }
-                }
-            }
-        }
+    }
+
+    // Only random test names on a disposable runner may reach the vault.
+    // It is absent from normal builds, including the default test suite.
+    #[cfg(feature = "hosted-vault-test")]
+    #[test]
+    fn hosted_vault_round_trip() {
+        require_disposable_runner();
 
         // Even a regression in the scope builder must not select a real record.
         let namespace = format!("MistportSSH:test:{}", uuid::Uuid::new_v4());

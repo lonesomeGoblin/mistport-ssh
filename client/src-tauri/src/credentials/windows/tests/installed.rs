@@ -1,0 +1,230 @@
+//! Real installed WebView, Windows vault and loopback SSH. Nothing in this
+//! fixture interprets terminal data or starts an operating-system shell.
+use super::{Cleanup, Secret, Target, require_disposable_runner};
+use crate::profiles::{HostKey, Profile, ProfileStore};
+use russh::{
+    ChannelId,
+    keys::{Algorithm, HashAlg, PrivateKey},
+    server,
+};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    },
+    time::Duration,
+};
+use tokio::{net::TcpListener, time::timeout};
+
+#[derive(Default)]
+struct Events {
+    attempts: AtomicUsize,
+    shells: AtomicUsize,
+}
+
+struct Peer {
+    events: Arc<Events>,
+    password: Option<Arc<Secret>>,
+    pty: Option<ChannelId>,
+}
+
+impl server::Handler for Peer {
+    type Error = russh::Error;
+
+    async fn auth_password(
+        &mut self,
+        user: &str,
+        password: &str,
+    ) -> Result<server::Auth, Self::Error> {
+        self.events.attempts.fetch_add(1, SeqCst);
+        if user == "tester" && self.password.take().is_some_and(|p| p.expose() == password) {
+            Ok(server::Auth::Accept)
+        } else {
+            Ok(server::Auth::reject())
+        }
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _: russh::Channel<server::Msg>,
+        reply: server::ChannelOpenHandle,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn pty_request(
+        &mut self,
+        id: ChannelId,
+        term: &str,
+        cols: u32,
+        rows: u32,
+        _: u32,
+        _: u32,
+        _: &[(russh::Pty, u32)],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if term != "xterm-256color" || cols == 0 || rows == 0 || self.pty.is_some() {
+            return session.channel_failure(id);
+        }
+        self.pty = Some(id);
+        session.channel_success(id)
+    }
+
+    async fn shell_request(
+        &mut self,
+        id: ChannelId,
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.pty.take() != Some(id) {
+            return session.channel_failure(id);
+        }
+        self.events.shells.fetch_add(1, SeqCst);
+        session.channel_success(id)
+    }
+}
+
+fn identity() -> (Arc<server::Config>, HostKey) {
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let mut config = server::Config::default();
+    config.keys.push(key);
+    (
+        Arc::new(config),
+        HostKey {
+            algorithm: "ssh-ed25519".into(),
+            fingerprint,
+        },
+    )
+}
+
+fn exercise(stage: &str, port: u16, key: &HostKey, previous: Option<&HostKey>) {
+    let mut ui = Command::new("pwsh.exe");
+    ui.current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            "../tests/installed-startup.ps1",
+            "-Stage",
+            stage,
+        ])
+        .arg("-Port")
+        .arg(port.to_string())
+        .arg("-Fingerprint")
+        .arg(&key.fingerprint);
+    if let Some(previous) = previous {
+        ui.arg("-Previous").arg(&previous.fingerprint);
+    }
+    assert!(
+        ui.status().unwrap().success(),
+        "installed UI failed during {stage}"
+    );
+}
+
+fn inventory(path: &Path, port: u16, key: &HostKey) -> Profile {
+    assert!(path.is_file() && !path.is_symlink());
+    let db = ProfileStore::open(path).unwrap();
+    let rows = db.list().unwrap();
+    let [offline, host] = rows.as_slice() else {
+        panic!("unexpected inventory")
+    };
+    assert!(
+        offline.name == "Mistport restart"
+            && offline.host == "restart.example.invalid"
+            && offline.user == "fixture"
+            && offline.port == "22"
+            && offline.order == 0
+    );
+    assert!(
+        host.name == "Mistport loopback"
+            && host.host == "127.0.0.1"
+            && host.user == "tester"
+            && host.port == port.to_string()
+            && host.auth == "password"
+            && host.jump.is_empty()
+    );
+    assert!(db.trusted(host).unwrap().as_ref() == Some(key));
+    host.clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hosted_installed_login() {
+    require_disposable_runner();
+    assert!(env::var("MISTPORT_PACKAGE_RUNNER").as_deref() == Ok("github-hosted"));
+    let path = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap())
+        .join("io.github.lonesomegoblin.mistport-ssh/profiles.sqlite3");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (original, key) = identity();
+    let (changed, rotated) = identity();
+    let events = Arc::new(Events::default());
+    let password = Arc::new(Secret::synthetic(&uuid::Uuid::new_v4().to_string()));
+    let service = tokio::spawn({
+        let events = events.clone();
+        let password = password.clone();
+        async move {
+            // First trust, restart probe, pinned login, rotation probe.
+            // Wait for each TCP session to end before serving the next.
+            for (index, config) in [original.clone(), original.clone(), original, changed]
+                .into_iter()
+                .enumerate()
+            {
+                let (socket, _) = listener.accept().await.unwrap();
+                let peer = Peer {
+                    events: events.clone(),
+                    password: (index == 2).then(|| password.clone()),
+                    pty: None,
+                };
+                let (_handle, session) = server::start_stream(config, socket, peer).await.unwrap();
+                // Probes reject key exchange by design, and exit can close TCP abruptly.
+                let _ = timeout(Duration::from_secs(60), session).await.unwrap();
+            }
+        }
+    });
+
+    exercise("Trust", port, &key, None);
+    assert_eq!(events.attempts.load(SeqCst), 0);
+    let host = inventory(&path, port, &key);
+    assert_eq!(host.order, 0);
+
+    // Seed only the newly created release binding. Even a broken binding
+    // builder must distinguish the random profile ID and the ephemeral key.
+    let target = Target::new(&host, &key, None, false).unwrap();
+    let mut other = host.clone();
+    other.id = uuid::Uuid::new_v4().simple().to_string();
+    assert!(target.name != Target::new(&other, &key, None, false).unwrap().name);
+    assert!(target.name != Target::new(&host, &rotated, None, false).unwrap().name);
+    let mut cleanup = Cleanup::for_empty(&target);
+    target.write(&password).unwrap();
+    cleanup.must_exist = true;
+    assert!(target.read().unwrap().unwrap().expose() == password.expose());
+
+    exercise("Login", port, &key, None);
+    assert_eq!(events.attempts.load(SeqCst), 1);
+    assert_eq!(events.shells.load(SeqCst), 1);
+    let connected = inventory(&path, port, &key);
+    assert!(connected.id == host.id && connected.order > 0);
+
+    exercise("Changed", port, &rotated, Some(&key));
+    timeout(Duration::from_secs(10), service)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(events.attempts.load(SeqCst), 1);
+    assert_eq!(events.shells.load(SeqCst), 1);
+    assert!(inventory(&path, port, &key) == connected);
+    let bytes = std::fs::read(path).unwrap();
+    assert!(
+        !bytes
+            .windows(password.expose().len())
+            .any(|chunk| chunk == password.expose().as_bytes())
+    );
+    assert!(target.read().unwrap().unwrap().expose() == password.expose());
+    drop(cleanup);
+    assert!(target.read().unwrap().is_none());
+}

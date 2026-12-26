@@ -215,6 +215,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
           MISTPORT_PACKAGE_RUNNER: ${{ runner.environment }}
+          MISTPORT_VAULT_RUNNER: ${{ runner.environment }}
         run: |
           if ($env:MISTPORT_PACKAGE_RUNNER -cne 'github-hosted') { throw 'Expected a hosted runner' }
           $env:MISTPORT_ARCHIVES = Join-Path $env:RUNNER_TEMP 'mistport-archives'
@@ -256,6 +257,16 @@ jobs:
           try {
             $inventory = & ./tests/installed-startup.ps1
             if ($inventory.Hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Missing startup check result' }
+            if ((Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash -cne $inventory.Hash) {
+              throw 'Offline inventory changed before SSH check'
+            }
+            # Reuse the frozen test build, separate from the release target.
+            $case = 'credentials::windows::tests::installed::hosted_installed_login'
+            $result = cargo test --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target --frozen --features hosted-vault-test $case -- --exact
+            if ($LASTEXITCODE) { throw 'Installed loopback login failed' }
+            if ($result -cnotcontains "test $case ... ok") { throw 'Missing installed SSH test result' }
+            $result
+            $inventory.Hash = (Get-FileHash -LiteralPath $inventory.Database -Algorithm SHA256).Hash
           } finally {
             $remove = Get-Item -LiteralPath (Join-Path $destination 'uninstall.exe') -ErrorAction Stop
             if ($remove.PSIsContainer -or $remove.Length -le 0 -or $remove.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
