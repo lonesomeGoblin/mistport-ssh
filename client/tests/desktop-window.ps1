@@ -20,13 +20,23 @@ function Wait-MistportControl($Window, [string]$Name, [string]$Id) {
 
 function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [switch]$InspectTerminal) {
   $environment = @{ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility' }
+  $debugPort = 0
   if ($InspectTerminal) {
     . "$PSScriptRoot/installed-runner.ps1"
     if ($env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_ACTOR -cne 'lonesomeGoblin' -or
         $env:GITHUB_TRIGGERING_ACTOR -cne 'lonesomeGoblin') {
       throw 'Terminal inspection requires a disposable owner push'
     }
-    $environment.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --remote-debugging-port=0 --remote-debugging-address=127.0.0.1'
+    # Hosted WebView2 does not reliably publish DevToolsActivePort. Request
+    # an ephemeral port explicitly and check its owner before connecting.
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try {
+      $probe.Start()
+      $debugPort = $probe.LocalEndpoint.Port
+    } finally {
+      $probe.Stop()
+    }
+    $environment.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += " --remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
   }
   $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path -Parent $Executable) `
     -WindowStyle Hidden -Environment $environment -PassThru
@@ -45,7 +55,7 @@ function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [swi
     foreach ($label in '未连接', '0 个终端', '开发版 · SSH') {
       $null = Wait-MistportControl $window $label
     }
-    & $Exercise $window
+    & $Exercise $window $debugPort
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
       throw 'Desktop did not exit cleanly'
     }

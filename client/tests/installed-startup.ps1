@@ -102,7 +102,7 @@ if ($After -lt 0 -or $Port -lt 1 -or $Port -gt 65535 -or
 # Only the first pinned login receives the fixed clipboard dialogue.
 $clipboard = $Stage -eq 'Login' -and $After -eq 0
 Start-MistportDesktop $installed {
-  param($Window)
+  param($Window, [int]$debugPort)
   Confirm-OfflineProfile $Window
   if ($Stage -eq 'Trust') {
     Add-MistportLoopback $Window $Port $Fingerprint
@@ -125,8 +125,6 @@ Start-MistportDesktop $installed {
   }
   Wait-MistportHistory (Join-Path $profileRoot 'profiles.sqlite3') $Port $After
   if ($clipboard) {
-    $portFile = Join-Path $profileRoot 'EBWebView/DevToolsActivePort'
-    $debugPort = [int](Get-Content -LiteralPath $portFile -TotalCount 1)
     if ($debugPort -lt 1 -or $debugPort -gt 65535) { throw 'Invalid WebView port' }
     $listeners = @(Get-NetTCPConnection -LocalPort $debugPort -State Listen)
     if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') {
