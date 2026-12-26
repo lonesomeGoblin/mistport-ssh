@@ -6261,10 +6261,12 @@ body.at-home .command-bar {
   min-width: 0;
   border-radius: 12px;
   border: 1px solid var(--hairline);
-  overflow: hidden;
   background: rgba(5, 8, 13, var(--term-alpha));
 }
+/* Clip only the two bars at the inner radius. A rounded clip around the
+   native scrollbar also changes tab compositing in WebView2. */
 .edit-head {
+  clip-path: inset(0 round 11px 11px 0 0);
   display: flex;
   align-items: center;
   gap: 9px;
@@ -6394,6 +6396,7 @@ body.at-home .command-bar {
   color: #a2b0c4;
 }
 .code-editor .file-statusbar {
+  clip-path: inset(0 round 0 0 11px 11px);
   font-size: 10.5px;
   white-space: nowrap;
 }
