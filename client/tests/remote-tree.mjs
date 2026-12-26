@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 // Exercise live components with synthetic IPC only, without a test entry in production.
 const harness = `
 import { createApp, h, shallowRef } from 'vue'
+import Assistant from '/src/features/assistant/Assistant.vue'
 import Workbench from '/src/features/workbench/Workbench.vue'
 import { createRemoteDrafts } from '/src/features/files/remoteFiles.ts'
 import { emptyHost } from '/src/features/directory/hosts.ts'
@@ -53,21 +54,33 @@ window.__TAURI_INTERNALS__ = {
   },
 }
 const drafts = createRemoteDrafts()
+const aiHidden = shallowRef(true)
+const onlineTerminals = new Set(tabs.map((tab) => tab.id))
 const app = createApp(() =>
   h(Workbench, {
     tabs,
     active: active.value,
     onActivate: (id) => { active.value = tabs.find((tab) => tab.id === id) },
     visible: true,
-    aiHidden: true,
+    aiHidden: aiHidden.value,
     queueOpen: false,
     fixture: false,
     drafts,
     onTransfer: ({ path, direction, tab }) => events.push([direction, path, tab.sessionId]),
-  }),
+  }, () => h(Assistant, {
+    terminalName: active.value.label,
+    user: 'tester',
+    visible: !aiHidden.value,
+    onlineTerminals,
+    fixture: false,
+  })),
 )
 app.mount('#app')
-window.harness = { events, close: () => app.unmount() }
+window.harness = {
+  events,
+  toggle: () => { aiHidden.value = !aiHidden.value },
+  close: () => app.unmount(),
+}
 `
 const { output } = await build({
   root: fileURLToPath(new URL('../', import.meta.url)),
@@ -86,6 +99,55 @@ const { output } = await build({
     rolldownOptions: { input: 'virtual:tree', output: { codeSplitting: false } },
   },
 })
+async function checkAssistant(page, width) {
+  await page.setViewportSize({ width, height: 800 })
+  await settled(page)
+  const panel = page.locator('#aiPanel')
+  const main = page.locator('.main')
+  const before = await main.boundingBox()
+  assert.equal(before.x + before.width, width - 10)
+  for (const visible of [true, false]) {
+    const transitions = await page.evaluate(async () => {
+      const workspace = document.querySelector('#deskWorkspace')
+      const panel = document.querySelector('#aiPanel')
+      const ended = []
+      const record = (event) => {
+        if (event.target === workspace || event.target === panel)
+          ended.push([
+            event.target === panel ? 'panel' : 'workspace',
+            event.propertyName,
+            event.elapsedTime,
+          ])
+      }
+      workspace.addEventListener('transitionend', record)
+      try {
+        window.harness.toggle()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        await Promise.all(
+          [workspace, panel].flatMap((el) => el.getAnimations().map((a) => a.finished)),
+        )
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        return ended
+      } finally {
+        workspace.removeEventListener('transitionend', record)
+      }
+    })
+    assert.deepEqual(transitions.sort(), [
+      ['panel', 'opacity', 0.24],
+      ['workspace', 'grid-template-columns', 0.32],
+      ['workspace', 'padding-right', 0.32],
+    ])
+    const size = width > 1220 ? 308 : 270
+    assert.equal(await panel.evaluate((el) => el.inert), !visible)
+    assert.equal(await panel.evaluate((el) => getComputedStyle(el).opacity), visible ? '1' : '0')
+    assert.ok(
+      await page.locator('#deskWorkspace').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    )
+    assert.equal(await panel.evaluate((el) => el.offsetWidth), visible ? size : 0)
+    assert.equal((await main.boundingBox()).width, before.width - (visible ? size + 10 : 0))
+  }
+}
+
 const browser = await launch()
 try {
   const url = 'http://127.0.0.1:1420/isolated'
@@ -102,6 +164,8 @@ try {
     await page.addStyleTag({ content: asset.source })
   await page.addScriptTag({ type: 'module', content: output.find((file) => file.isEntry).code })
   const events = () => page.evaluate(() => window.harness.events)
+  await page.locator('.main').waitFor()
+  await checkAssistant(page, 1440)
   await page.locator('[data-view="files"]').click()
   const tree = (path) => page.locator('.tree-row[data-path="' + path + '"]')
   const sub = '/home/child'
@@ -130,13 +194,18 @@ try {
   await page.locator('dialog input').fill('renamed.js')
   await page.getByRole('button', { name: '重命名', exact: true }).click()
   assert.deepEqual((await events()).at(-1), ['sftp_mutate', nested, 'd'.repeat(64)])
+  for (const width of [950, 1220, 1221, 1440]) await checkAssistant(page, width)
   for (const width of [760, 859, 860, 861, 950]) {
     await page.setViewportSize({ width, height: 800 })
     await settled(page)
     const columns = await page
       .locator('#deskWorkspace')
-      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length)
-    assert.equal(columns, width > 860 ? 2 : 1)
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' '))
+    // Desktop keeps one collapsed track so both ends of the transition have the same grid.
+    if (width >= 950) assert.equal(columns.pop(), '0px')
+    assert.equal(await page.locator('#aiPanel').evaluate((el) => el.offsetWidth), 0)
+    assert.equal(columns.length, width > 860 ? 2 : 1)
+    assert.ok(columns.every((size) => parseFloat(size) > 0))
     assert.equal(await page.locator('.sidebar').isVisible(), width > 860)
     assert.equal(await page.locator('#treeResizer').isVisible(), width > 860)
     assert.ok(

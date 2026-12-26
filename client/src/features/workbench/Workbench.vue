@@ -551,15 +551,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
   }
 }
 @media (min-width: 950px) {
-  #deskWorkspace.live-workspace:not(.ai-collapsed) {
+  /* Keep the same tracks while the assistant shrinks to zero. */
+  #deskWorkspace.live-workspace {
     grid-template-columns: minmax(0, 1fr) var(--desk-ai);
   }
-  #deskWorkspace.live-workspace.live-files:not(.ai-collapsed) {
+  #deskWorkspace.live-files {
     grid-template-columns: var(--tree-width) minmax(0, 1fr) var(--desk-ai);
   }
+  #deskWorkspace.live-workspace.ai-collapsed {
+    padding-right: 0;
+  }
   #deskWorkspace.live-workspace.ai-collapsed :deep(.ai-panel) {
-    position: absolute;
-    visibility: hidden;
+    border-inline-width: 0;
   }
 }
 @media (max-width: 860px) {
