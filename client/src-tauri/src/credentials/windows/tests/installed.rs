@@ -23,12 +23,68 @@ use tokio::{net::TcpListener, time::timeout};
 struct Events {
     attempts: AtomicUsize,
     shells: AtomicUsize,
+    clipboard: std::sync::Mutex<Clipboard>,
+}
+
+const DIALOGUE: [(&str, &str); 3] = [
+    ("雾港", "\x1b[?2004h剪贴板验证"),
+    ("\x1b[200~剪贴板验证\x1b[201~", "\r\n第二行"),
+    ("z", "\r\n验证完成"),
+];
+
+// SSH can split UTF-8 and paste delimiters anywhere. Never log or echo
+// received bytes. Only the fixed replies below can reach the WebView.
+#[derive(Default)]
+struct Clipboard {
+    step: usize,
+    offset: usize,
+}
+
+impl Clipboard {
+    fn receive(&mut self, bytes: &[u8]) -> Result<Option<&'static str>, ()> {
+        let &(expected, reply) = DIALOGUE.get(self.step).ok_or(())?;
+        if !expected.as_bytes()[self.offset..].starts_with(bytes) {
+            return Err(());
+        }
+        self.offset += bytes.len();
+        if self.offset < expected.len() {
+            return Ok(None);
+        }
+        self.step += 1;
+        self.offset = 0;
+        Ok(Some(reply))
+    }
+}
+
+#[test]
+fn clipboard_protocol_checks_boundaries_and_rejects_extra_input() {
+    let mut clipboard = Clipboard::default();
+    assert!(clipboard.receive(b"z").is_err());
+    for (input, reply) in DIALOGUE {
+        for (index, byte) in input.bytes().enumerate() {
+            let received = clipboard.receive(&[byte]).unwrap();
+            assert_eq!(received, (index + 1 == input.len()).then_some(reply));
+        }
+    }
+    assert!(clipboard.receive(b"z").is_err());
+    let mut clipboard = Clipboard::default();
+    assert!(clipboard.receive("雾港\r".as_bytes()).is_err());
+    assert!(clipboard.receive("雾港".as_bytes()).unwrap().is_some());
+    assert!(clipboard.receive("剪贴板验证".as_bytes()).is_err());
+    assert!(
+        clipboard
+            .receive(DIALOGUE[1].0.as_bytes())
+            .unwrap()
+            .is_some()
+    );
+    assert!(clipboard.receive(b"\x1b[200~").is_err());
 }
 
 struct Peer {
     events: Arc<Events>,
     password: Option<Arc<Secret>>,
     pty: Option<ChannelId>,
+    clipboard_channel: Option<ChannelId>,
 }
 
 impl server::Handler for Peer {
@@ -83,8 +139,24 @@ impl server::Handler for Peer {
         if self.pty.take() != Some(id) {
             return session.channel_failure(id);
         }
-        self.events.shells.fetch_add(1, SeqCst);
+        if self.events.shells.fetch_add(1, SeqCst) == 0 {
+            self.clipboard_channel = Some(id);
+        }
         session.channel_success(id)
+    }
+
+    async fn data(
+        &mut self,
+        id: ChannelId,
+        bytes: &[u8],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        let mut clipboard = self.events.clipboard.lock().unwrap();
+        assert!(self.clipboard_channel == Some(id));
+        if let Some(reply) = clipboard.receive(bytes).expect("unexpected terminal input") {
+            session.data(id, reply)?;
+        }
+        Ok(())
     }
 }
 
@@ -204,6 +276,7 @@ async fn hosted_installed_login() {
                     events: events.clone(),
                     password: login.then(|| password.clone()),
                     pty: None,
+                    clipboard_channel: None,
                 };
                 let (_handle, session) = server::start_stream(config.clone(), socket, peer)
                     .await
@@ -257,6 +330,7 @@ async fn hosted_installed_login() {
         .unwrap();
     assert_eq!(events.attempts.load(SeqCst), 3);
     assert_eq!(events.shells.load(SeqCst), 3);
+    assert_eq!(events.clipboard.lock().unwrap().step, DIALOGUE.len());
     assert!(inventory(&path, port, &key) == connected);
     let bytes = std::fs::read(path).unwrap();
     assert!(

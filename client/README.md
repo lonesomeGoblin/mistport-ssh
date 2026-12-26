@@ -36,9 +36,9 @@ Ship both third-party notice files with the web assets. The supplement includes 
 
 ### 终端输入 · Terminal input
 
-默认 Edge 测试验证重音键事件、中文组合输入、文本拖放拦截和伪造粘贴拒绝。额外的 Ctrl+C/V 测试只运行在 Playwright 独立的 Chrome Headless Shell 中，使用进程内剪贴板。首次运行需要下载配套的测试浏览器。它验证普通粘贴、括号粘贴、UTF-8 字节上限及危险字符拦截。实体键盘、系统输入法及安装版的 Windows 剪贴板仍需在隔离桌面上验证。
+默认 Edge 测试验证重音键事件、中文组合输入、文本拖放拦截和伪造粘贴拒绝。额外的 Ctrl+C/V 测试只运行在 Playwright 独立的 Chrome Headless Shell 中，使用进程内剪贴板。首次运行需要下载配套的测试浏览器。它验证普通粘贴、括号粘贴、UTF-8 字节上限及危险字符拦截。安装版的 Windows 剪贴板另由下文的一次性托管机验证。实体键盘和系统输入法仍需在隔离桌面上验证。
 
-The default Edge run checks dead-key events, Chinese composition, blocked text drops and synthetic paste rejection. The additional Ctrl+C/V test uses the in-memory clipboard in Playwright’s standalone Chrome Headless Shell. It checks plain and bracketed paste, UTF-8 byte limits and rejected characters. Verify physical keyboards, system input methods and the installed app’s Windows clipboard separately on an isolated desktop.
+The default Edge run checks dead-key events, Chinese composition, blocked text drops and synthetic paste rejection. The additional Ctrl+C/V test uses the in-memory clipboard in Playwright’s standalone Chrome Headless Shell. It checks plain and bracketed paste, UTF-8 byte limits and rejected characters. The disposable runner described below checks the installed app’s Windows clipboard separately. Verify physical keyboards and system input methods on an isolated desktop.
 
 ```powershell
 pnpm --dir client exec playwright-core install --only-shell chromium
@@ -157,7 +157,7 @@ The current lockfile uses these supplements for crates missing license texts.
 维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。Windows 无障碍测试分五步进行。
 
 1. 保存虚构的离线配置，正常退出再启动，核对未连接状态、零终端、配置回读、空指纹和空登录历史。
-2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试在绑定新配置、随机端口和已核验密钥的空凭据项中预置随机密码。重启后使用该密码登录。
+2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试在绑定新配置、随机端口和已核验密钥的空凭据项中预置随机密码。重启后使用该密码登录。首次登录时，测试核对 WebView2 监听端口和窗口归属后，向一次性 Windows 剪贴板写入固定中文并在终端粘贴，使用「更多操作 → 复制终端内容」回贴单行响应，再检查多行粘贴被拦截及后续按键。服务端逐字节核对普通输入和括号粘贴标记，只返回固定文本，不运行命令。结束时清空测试剪贴板。
 3. 使用同一提交构建的较高版本测试包原地升级，确认覆盖降级被拒绝，再登录。卸载高版本并装回基准包后，第三次用同一凭据登录。每次切换检查安装文件、注册信息及主机库哈希，每次登录须新建一个终端并更新成功时间。
 4. 更换服务密钥再启动，客户端须阻断连接，原指纹和登录时间保持不变。测试删除临时凭据并复查。
 5. 在独立回环连接中选择 SSH Agent，核对指纹并登录。临时服务须验证唯一测试身份的签名，安装版须打开一个终端并记录成功时间。核对原有配置和信任不变，定向移除测试身份并恢复 Agent 服务状态。
@@ -167,7 +167,7 @@ The current lockfile uses these supplements for crates missing license texts.
 For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files. Windows UI Automation then exercises the following sequence.
 
 1. Save a synthetic offline profile and restart normally. Verify the offline state, zero terminals, restored profile and empty trust and login history.
-2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with that password.
+2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with that password. On the first login, verify the loopback WebView2 listener belongs to the installed window. Paste fixed Chinese text from the disposable Windows clipboard, copy the terminal’s single-line response from the menu and paste it back. Check that multiline paste is blocked and the next keystroke arrives. The peer verifies the bytes and bracketed paste delimiters without executing commands. Clear the test clipboard on exit.
 3. Upgrade in place with a higher test version from the same commit, confirm that an in-place downgrade is blocked and sign in again. Uninstall the higher version, reinstall the baseline and sign in a third time with the same credential. Check installed files, registry entries and the inventory digest across transitions. Each login must open a new terminal and advance the last successful login time.
 4. Rotate the server key and restart. Require the client to block access without changing the previous fingerprint or login time. Delete the temporary credential and verify its removal.
 5. Select SSH Agent for a separate loopback profile, verify the fingerprint and sign in. Require a verified signature from the sole temporary identity, one terminal and a recorded login time. Check existing profiles and trust, remove only the test identity and restore the Agent service state.

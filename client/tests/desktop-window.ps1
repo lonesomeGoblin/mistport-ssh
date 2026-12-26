@@ -18,8 +18,16 @@ function Wait-MistportControl($Window, [string]$Name, [string]$Id) {
   throw "Missing enabled control: $Name"
 }
 
-function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise) {
+function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [switch]$InspectTerminal) {
   $environment = @{ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility' }
+  if ($InspectTerminal) {
+    . "$PSScriptRoot/installed-runner.ps1"
+    if ($env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_ACTOR -cne 'lonesomeGoblin' -or
+        $env:GITHUB_TRIGGERING_ACTOR -cne 'lonesomeGoblin') {
+      throw 'Terminal inspection requires a disposable owner push'
+    }
+    $environment.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --remote-debugging-port=0 --remote-debugging-address=127.0.0.1'
+  }
   $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path -Parent $Executable) `
     -WindowStyle Hidden -Environment $environment -PassThru
   try {

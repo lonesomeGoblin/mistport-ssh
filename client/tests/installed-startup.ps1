@@ -99,6 +99,8 @@ if ($After -lt 0 -or $Port -lt 1 -or $Port -gt 65535 -or
     $Fingerprint -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$') {
   throw 'Invalid loopback fixture'
 }
+# Only the first pinned login receives the fixed clipboard dialogue.
+$clipboard = $Stage -eq 'Login' -and $After -eq 0
 Start-MistportDesktop $installed {
   param($Window)
   Confirm-OfflineProfile $Window
@@ -122,4 +124,25 @@ Start-MistportDesktop $installed {
     $null = Wait-MistportControl $Window $label
   }
   Wait-MistportHistory (Join-Path $profileRoot 'profiles.sqlite3') $Port $After
-}
+  if ($clipboard) {
+    $portFile = Join-Path $profileRoot 'EBWebView/DevToolsActivePort'
+    $debugPort = [int](Get-Content -LiteralPath $portFile -TotalCount 1)
+    if ($debugPort -lt 1 -or $debugPort -gt 65535) { throw 'Invalid WebView port' }
+    $listeners = @(Get-NetTCPConnection -LocalPort $debugPort -State Listen)
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') {
+      throw 'Expected a loopback-only WebView'
+    }
+    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($listeners[0].OwningProcess)"
+    if ($owner.Name -ne 'msedgewebview2.exe' -or $owner.ParentProcessId -ne $Window.Current.ProcessId) {
+      throw 'Unexpected WebView owner'
+    }
+    # No clipboard readback or global keystrokes. A fixed peer checks the received bytes.
+    try {
+      Set-Clipboard -Value '雾港'
+      node "$PSScriptRoot/installed-clipboard.mjs" $debugPort
+      if ($LASTEXITCODE) { throw 'Installed terminal clipboard check failed' }
+    } finally {
+      Set-Clipboard -Value ''
+    }
+  }
+} -InspectTerminal:$clipboard
