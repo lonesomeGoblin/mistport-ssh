@@ -96,9 +96,9 @@ Windows 原生缓冲区测试在内存中使用随机值，验证切换跳板、
 
 Windows tests pack and unpack random credentials in memory. They check that changing the jump route, API endpoint, model or build mode invalidates consent to save, and unlock a temporary encrypted key with a one-time passphrase. They do not open the system credential dialog. Agent tests use a private in-memory stream and loopback server to check session binding, rejection and single-identity signing. They never access existing credentials, the system Agent or user keys.
 
-仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。前者只在随机测试命名空间内写入 SSH 和 API 两条凭据，验证更新与删除互不影响，再逐条确认已清理。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
+仅维护者向 `develop` 推送时，Windows 托管检查另行启用 `hosted-vault-test` 和 `hosted-agent-test`。凭据库独立测试在随机测试命名空间内写入 SSH 和 API 两条凭据，验证更新与删除互不影响，再逐条确认已清理。后者要求一次性主机的 OpenSSH Agent 已停止、程序签名有效。启动后先确认没有身份，再添加临时 Ed25519 身份，向已核验的回环服务执行会话绑定登录。测试仅移除此身份，再次核对空列表，并恢复服务状态。请勿在个人电脑启用这些测试或模拟托管环境变量。
 
-Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The vault check uses a random test namespace for separate SSH and API records. It verifies that updating and deleting the SSH record leaves the API record intact, then checks that both records are gone. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
+Only owner pushes to `develop` run the additional `hosted-vault-test` and `hosted-agent-test` checks on disposable Windows runners. The standalone vault check uses a random test namespace for separate SSH and API records. It verifies that updating and deleting the SSH record leaves the API record intact, then checks that both records are gone. The Agent check requires a stopped, signed OpenSSH service. It verifies an empty identity list before loading a temporary Ed25519 identity, signs in to a pinned loopback server with session binding, removes only the test identity and verifies the list is empty again. The workflow restores the service state. Keep both features disabled on personal machines and never emulate the hosted environment.
 
 
 ## Windows x64 安装验收 · Installer verification
@@ -139,9 +139,19 @@ The current lockfile uses these supplements for crates missing license texts.
 - `selectors` uses the MPL-2.0 text shipped by `cssparser`. The notice index links each exact crate source including MPL-covered code.
 - WebView2 Rust bindings use the identical MIT license from the locked [bindings and sys](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [macros](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE) revisions. The Microsoft SDK license and notices accompany the matched loader separately.
 
-维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机还会在全新目录中使用已校验的工具构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。验证通过后，工作流用 Windows 无障碍接口在已安装客户端中保存一条虚构配置，正常退出并重启，检查未连接状态、零终端、主机回读、空指纹和登录历史。卸载后核对程序已移除，主机库哈希保持不变。工作流记录安装包 SHA-256，不上传安装包。该用例不发起 SSH 连接。原生凭据、升级、回滚和正式发布另行验收。
+维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。Windows 无障碍测试分两步进行。
 
-For owner pushes to `develop` that trigger client checks, a disposable Windows runner also uses the verified tools to build an unsigned x64 test package in a fresh directory. It rechecks the tools, inventory and production frontend, performs a silent install into a temporary directory and compares the executable and five license and inventory files. After verification, Windows UI Automation saves a synthetic profile through the installed client. The test closes and restarts the app, checks the offline status, zero terminals, restored profile and empty trust and login history, then verifies that uninstall removes the app and preserves the inventory hash. CI logs the installer SHA-256 without uploading the package. This case makes no SSH connection. Native credential prompts, upgrades, rollback and release verification remain separate.
+1. 保存虚构的离线配置，正常退出再启动，核对未连接状态、零终端、配置回读、空指纹和空登录历史。
+2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试为新配置、随机端口和已核验密钥对应的空凭据项预置随机密码。重启后用已保存的密码登录，核对终端和登录记录。再次重启时服务更换密钥，客户端须阻断连接，原指纹和登录时间保持不变。测试删除临时凭据并复查。
+
+卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。原生凭据输入与保存授权、升级、回滚和正式发布另行验收。
+
+For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files. Windows UI Automation then runs two checks.
+
+1. Save a synthetic offline profile and restart normally. Verify the offline state, zero terminals, restored profile and empty trust and login history.
+2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with the saved password. Verify the terminal and login record. Rotate the server key for the next launch and require the client to block access without changing the previous fingerprint or login time. Delete the temporary credential and verify its removal.
+
+After uninstall, CI checks that the executable is gone and the inventory digest is unchanged. It logs the installer SHA-256 without uploading the package. Native prompts and consent to save, upgrades, rollback and release verification require separate tests.
 
 ### 打包与安装 · Build and install
 

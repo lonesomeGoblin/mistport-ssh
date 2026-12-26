@@ -14,6 +14,21 @@
 2. Match the tag without its leading `v` to the client package, Cargo manifest, application entry in the lockfile and Tauri configuration. Review the [changelog](../CHANGELOG.md), both languages, prerequisites, known risks and recovery steps.
 3. Follow the [frozen build instructions](../client/README.md). Record the source SHA, environment, CI runs, tool digests, licenses, SBOM, signature status and provenance. Separate build, signing, publishing and Pages permissions. Generate the SHA-256 manifest from the final bytes after signing. Check every filename and size.
 
+### 离线版本核对 · Offline version check
+
+在仓库根目录执行。先按[客户端说明](../client/README.md)生成并复核本次构建的原生清单。将 `$verifiedTag` 设为独立核实的完整版本标签。日常构建省略整个 `--tag` 参数，仍会核对五处版本及 NSIS 产品信息。
+
+Run from the repository root after generating and checking the current [native inventory](../client/README.md). Set `$verifiedTag` to the independently verified full tag. Omit the entire `--tag` argument for routine builds to check the five versions and NSIS product metadata.
+
+```powershell
+python -I -B client/tools/release_version.py --tag $verifiedTag
+if ($LASTEXITCODE) { throw 'Release version check failed' }
+```
+
+指定标签时只接受与构建版本一致的 beta、rc 或正式标签。日常构建可使用 dev 和 alpha 版本，两者均不能作为发行标签通过此项。标签指向、签名和附件字节仍须独立核实。
+
+With a tag, the check accepts matching beta, rc and stable versions only. Routine checks accept dev and alpha builds. Neither qualifies as a release tag. Verify the tagged commit, signature and final file bytes separately.
+
 ## 实机验收 · Installed checks
 
 仅用获授权的隔离桌面、合成账户和专用文件。每行记录版本、环境、操作、预期、实际、证据及未覆盖项。勿上传凭据、私有主机、对话、文件内容或未脱敏的桌面截图。

@@ -1,0 +1,59 @@
+"""Read-only version preflight for the Windows NSIS build and its native SBOM."""
+
+import argparse
+import json
+import re
+import tomllib
+from pathlib import Path
+
+CLIENT = Path(__file__).resolve().parents[1]
+APP = "mistport-ssh"
+NUMBER = r"(?:0|[1-9][0-9]*)"
+CORE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+
+
+def document(path):
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".json":
+        return json.loads(text)
+    return tomllib.loads(text)
+
+
+def verify(client, tag=None):
+    tauri = client / "src-tauri"
+    package = document(client / "package.json")
+    version = package["version"]
+    if not re.fullmatch(rf"{CORE}(?:-(?:dev|alpha|beta|rc)\.{NUMBER})?", version):
+        raise ValueError("Unexpected client version")
+    if tag is not None and (tag != f"v{version}" or "-dev." in version or "-alpha." in version):
+        raise ValueError("Expected a matching beta, rc or stable tag")
+
+    entries = document(tauri / "Cargo.lock")["package"]
+    roots = [entry for entry in entries if entry["name"] == APP and "source" not in entry]
+    if len(roots) != 1:
+        raise ValueError("Expected one local application in Cargo.lock")
+    component = document(tauri / "target/notices/native.cdx.json")["metadata"]["component"]
+    if component["type"] != "application":
+        raise ValueError("Expected application metadata in native.cdx.json")
+    for source, item in (
+        ("package.json", package),
+        ("Cargo.toml", document(tauri / "Cargo.toml")["package"]),
+        ("Cargo.lock", roots[0]),
+        ("native.cdx.json", component),
+    ):
+        if item["name"] != APP or item["version"] != version:
+            raise ValueError(f"Application name or version mismatch in {source}")
+
+    config = document(tauri / "tauri.conf.json")
+    override = document(tauri / "tauri.nsis.conf.json")
+    for key, expected in (("version", version), ("productName", "Mistport SSH")):
+        if config[key] != expected or override.get(key, expected) != expected:
+            raise ValueError(f"Unexpected Tauri {key}")
+    return version
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", help="also require a matching release tag, e.g. v1.0.0-rc.1")
+    args = parser.parse_args()
+    print("Windows client metadata matches", verify(CLIENT, args.tag))

@@ -128,6 +128,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I -B tests/test_native_inventory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B tests/test_release_version.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I -B tests/test_nsis_cache.py
 
       - name: Check native code with Clippy

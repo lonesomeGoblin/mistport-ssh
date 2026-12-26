@@ -1,0 +1,83 @@
+"""Check the real generated inventory and exercise refusal paths on isolated metadata."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import release_version as versions
+
+
+class ReleaseVersion(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.client = Path(directory.name)
+        self.tauri = self.client / "src-tauri"
+        self.notices = self.tauri / "target/notices"
+        self.notices.mkdir(parents=True)
+
+    def fixture(self, version):
+        app = {"name": "mistport-ssh", "version": version}
+        item = f'name = "mistport-ssh"\nversion = "{version}"\n'
+        config = {"productName": "Mistport SSH", "version": version}
+        bom = {"metadata": {"component": {"type": "application", **app}}}
+        (self.client / "package.json").write_text(json.dumps(app), encoding="utf-8")
+        (self.tauri / "Cargo.toml").write_text("[package]\n" + item, encoding="utf-8")
+        (self.tauri / "Cargo.lock").write_text("[[package]]\n" + item, encoding="utf-8")
+        (self.tauri / "tauri.conf.json").write_text(json.dumps(config), encoding="utf-8")
+        (self.tauri / "tauri.nsis.conf.json").write_text("{}", encoding="utf-8")
+        (self.notices / "native.cdx.json").write_text(json.dumps(bom), encoding="utf-8")
+
+    def test_checked_out_build(self):
+        self.assertTrue(versions.verify(versions.CLIENT))
+
+    def test_tag_must_match_a_release(self):
+        for version in ("1.0.0-beta.2", "1.0.0-rc.1", "1.0.0"):
+            self.fixture(version)
+            self.assertEqual(versions.verify(self.client, f"v{version}"), version)
+            for tag in ("", version, "v1.0.0-rc.3", f"v{version}\n"):
+                with self.subTest(tag=tag), self.assertRaises(ValueError):
+                    versions.verify(self.client, tag)
+        for version in ("0.1.0-dev.0", "0.1.0-alpha.1"):
+            self.fixture(version)
+            self.assertEqual(versions.verify(self.client), version)
+            with self.assertRaises(ValueError):
+                versions.verify(self.client, f"v{version}")
+
+    def test_malformed_versions(self):
+        for version in ("01.0.0", "1.2", "1.2.0-rc.01", "1.2.0-beta", "1.2.0-rc.١"):
+            self.fixture(version)
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                versions.verify(self.client)
+
+    def test_each_source_can_block_a_mismatch(self):
+        for path in (self.client / "package.json", self.tauri / "Cargo.toml",
+                     self.tauri / "Cargo.lock", self.tauri / "tauri.conf.json",
+                     self.notices / "native.cdx.json"):
+            self.fixture("1.0.0")
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text.replace("1.0.0", "1.0.1"), encoding="utf-8")
+            with self.subTest(path=path.name), self.assertRaises(ValueError):
+                versions.verify(self.client)
+
+    def test_nsis_override_and_ambiguous_local_package(self):
+        self.fixture("1.0.0")
+        override = self.tauri / "tauri.nsis.conf.json"
+        for item in ({"version": "1.1.0"}, {"productName": "Other"}):
+            override.write_text(json.dumps(item), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                versions.verify(self.client)
+        self.fixture("1.0.0")
+        lock = self.tauri / "Cargo.lock"
+        local = lock.read_text(encoding="utf-8")
+        for text in (local + local, local + 'source = "registry"\n'):
+            lock.write_text(text, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                versions.verify(self.client)
+
+
+if __name__ == "__main__":
+    unittest.main()
