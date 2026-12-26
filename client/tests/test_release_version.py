@@ -22,7 +22,12 @@ class ReleaseVersion(unittest.TestCase):
     def fixture(self, version):
         app = {"name": "mistport-ssh", "version": version}
         item = f'name = "mistport-ssh"\nversion = "{version}"\n'
-        config = {"productName": "Mistport SSH", "version": version}
+        config = {
+            "productName": "Mistport SSH",
+            "version": version,
+            "identifier": "io.github.lonesomegoblin.mistport-ssh",
+            "build": {"frontendDist": "../dist"},
+        }
         bom = {"metadata": {"component": {"type": "application", **app}}}
         (self.client / "package.json").write_text(json.dumps(app), encoding="utf-8")
         (self.tauri / "Cargo.toml").write_text("[package]\n" + item, encoding="utf-8")
@@ -62,6 +67,49 @@ class ReleaseVersion(unittest.TestCase):
             path.write_text(text.replace("1.0.0", "1.0.1"), encoding="utf-8")
             with self.subTest(path=path.name), self.assertRaises(ValueError):
                 versions.verify(self.client)
+
+    def test_production_identity_and_assets_in_both_configs(self):
+        for filename in ("tauri.conf.json", "tauri.nsis.conf.json"):
+            for key, value in (
+                ("identifier", "io.github.lonesomegoblin.mistport-ssh.fixture"),
+                ("mainBinaryName", "alternate"),
+                ("main-binary-name", "alternate"),
+                ("product-name", "Alternate"),
+                ("build", {"frontend-dist": "../dist-fixture"}),
+                ("build", {"frontendDist": "../dist-fixture"}),
+                ("build", {"frontendDist": None}),
+                ("build", None),
+            ):
+                self.fixture("1.0.0")
+                path = self.tauri / filename
+                data = json.loads(path.read_text(encoding="utf-8"))
+                data[key] = value
+                path.write_text(json.dumps(data), encoding="utf-8")
+                with self.subTest(file=filename, key=key, value=value), self.assertRaises(ValueError):
+                    versions.verify(self.client, "v1.0.0")
+
+    def test_invalid_configuration_objects(self):
+        for filename in ("tauri.conf.json", "tauri.nsis.conf.json"):
+            self.fixture("1.0.0")
+            (self.tauri / filename).write_text("null", encoding="utf-8")
+            with self.subTest(file=filename), self.assertRaises(ValueError):
+                versions.verify(self.client)
+
+    def test_missing_base_assets(self):
+        self.fixture("1.0.0")
+        path = self.tauri / "tauri.conf.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["build"]["frontendDist"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            versions.verify(self.client)
+
+    def test_nsis_inherits_production_assets(self):
+        self.fixture("1.0.0")
+        override = self.tauri / "tauri.nsis.conf.json"
+        data = {"mainBinaryName": "mistport-ssh", "build": {"beforeBuildCommand": "pnpm run build"}}
+        override.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(versions.verify(self.client, "v1.0.0"), "1.0.0")
 
     def test_nsis_override_and_ambiguous_local_package(self):
         self.fixture("1.0.0")

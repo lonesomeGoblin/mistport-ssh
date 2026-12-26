@@ -1,4 +1,4 @@
-"""Read-only version preflight for the Windows NSIS build and its native SBOM."""
+"""Read-only identity and version preflight for the Windows NSIS build and its native SBOM."""
 
 import argparse
 import json
@@ -46,9 +46,30 @@ def verify(client, tag=None):
 
     config = document(tauri / "tauri.conf.json")
     override = document(tauri / "tauri.nsis.conf.json")
-    for key, expected in (("version", version), ("productName", "Mistport SSH")):
-        if config[key] != expected or override.get(key, expected) != expected:
+    if not isinstance(config, dict) or not isinstance(override, dict):
+        raise ValueError("Expected Tauri configuration objects")
+    for key, expected in (
+        ("version", version),
+        ("productName", "Mistport SSH"),
+        ("identifier", "io.github.lonesomegoblin.mistport-ssh"),
+    ):
+        if config.get(key) != expected or override.get(key, expected) != expected:
             raise ValueError(f"Unexpected Tauri {key}")
+
+    # Without a rename Tauri uses the Cargo executable. NSIS inherits any
+    # omitted build fields from the base configuration, including frontendDist.
+    for settings, default_dist in ((config, None), (override, "../dist")):
+        # Serde also accepts kebab-case aliases. Require one spelling across
+        # both files so aliases cannot silently escape the checks above.
+        if "product-name" in settings or "main-binary-name" in settings:
+            raise ValueError("Use canonical Tauri productName and mainBinaryName")
+        if settings.get("mainBinaryName", APP) != APP:
+            raise ValueError("Unexpected Tauri mainBinaryName")
+        build = settings.get("build", {})
+        if not isinstance(build, dict) or "frontend-dist" in build:
+            raise ValueError("Expected Tauri build object with canonical field names")
+        if build.get("frontendDist", default_dist) != "../dist":
+            raise ValueError("Unexpected Tauri frontendDist")
     return version
 
 
