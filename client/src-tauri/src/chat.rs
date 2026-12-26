@@ -214,6 +214,21 @@ impl Chats {
         }
         Ok((payload, rx))
     }
+    async fn run<T>(
+        &self,
+        approval: &Approval,
+        deliver: impl AsyncFnOnce(&Payload) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let (payload, cancel) = self.begin(approval, Instant::now())?;
+        let result = tokio::select! {
+            biased;
+            _ = cancel => Err(Fault::Cancelled),
+            reply = timeout(DEADLINE, deliver(&payload)) => reply.unwrap_or(Err(Fault::Timeout)),
+        };
+        // A revoked or replaced ticket must also discard a late successful reply.
+        self.finish(approval)?;
+        result
+    }
     fn finish(&self, approval: &Approval) -> Result<(), Fault> {
         let mut entries = self.0.lock().map_err(|_| Fault::Unavailable)?;
         if !entries.get(&approval.request_id).is_some_and(|e| {
@@ -305,16 +320,12 @@ pub(crate) async fn chat_send(window: WebviewWindow, request: Approval) -> Resul
     #[cfg(not(windows))]
     let hwnd = 0;
     let chats = app.state::<Chats>();
-    let (payload, cancel) = chats
-        .begin(&request, Instant::now())
+    let (reply, key) = chats
+        .run(&request, async |payload| {
+            deliver(hwnd, payload, request.manual).await
+        })
+        .await
         .map_err(|e| e.report(id))?;
-    let result = tokio::select! {
-       biased;
-       _=cancel=>Err(Fault::Cancelled),
-       result=timeout(DEADLINE,deliver(hwnd,&payload,request.manual))=>result.unwrap_or(Err(Fault::Timeout)),
-    };
-    chats.finish(&request).map_err(|e| e.report(id))?;
-    let (reply, key) = result.map_err(|e| e.report(id))?;
     // A completed model call must never appear retryable because saving
     // its key failed. Return the answer with an independent storage warning.
     let credential_save_failed = if let Some((target, secret)) = key

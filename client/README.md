@@ -45,6 +45,10 @@ cargo test --manifest-path client/src-tauri/Cargo.toml --locked
 pnpm --dir client exec tauri dev
 ```
 
+Windows 下的 `cargo test` 还需 Node.js 24 和 PowerShell 7（`pwsh.exe`）。HTTPS 模型测试在回环地址启动临时服务，仅测试客户端信任内存证书。它使用合成凭据，验证授权、脱敏、证书和域名校验、重定向拒绝、取消和超时。它不修改系统信任库，不访问个人凭据或外部模型。原生输入窗口和已安装客户端连接外部服务仍需单独验收。
+
+On Windows, `cargo test` also requires Node.js 24 and PowerShell 7 (`pwsh.exe`). The HTTPS model test runs a loopback server with an in-memory certificate trusted only by the test client. It uses synthetic credentials to check consent, redaction, certificate and hostname verification, redirect rejection, cancellation and timeout. It leaves system trust unchanged and uses no personal credentials or external models. Native dialogs and installed-client access to external services require separate verification.
+
 普通桌面版将主机名、地址、用户名、分组、标签、认证方式、收藏和单跳关系以明文保存在应用本地数据目录的 `profiles.sqlite3`。Tauri 开发服务单独使用 `development/profiles.sqlite3`。直连可选密码、私钥、SSH Agent 或用户证书。请使用 `lab.example.invalid` 等测试地址。若其他窗口抢先保存，当前编辑不会覆盖新版。关闭表单会丢弃草稿。请先复制未保存的修改，再重新打开核对最新配置。单独打开 1420 网页无法访问主机库，样例也没有主机库权限。
 
 Desktop profiles contain plain-text metadata in `profiles.sqlite3` under the local app data directory. Tauri development uses a separate `development/profiles.sqlite3`. Use test addresses only. Direct connections support passwords, key files, SSH Agent and user certificates. After a conflicting edit, copy any unsaved changes before reopening the form to review the refreshed record. Neither a standalone browser nor the fixture has inventory access.

@@ -5,6 +5,9 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(windows)]
+mod https;
+
 const OLLAMA: &str =
     r#"{"message":{"role":"assistant","content":"你好\n测试"},"done":true,"done_reason":"stop"}"#;
 const API: &str =
