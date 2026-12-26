@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchResultChangeEvent } from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
+import { bindTerminalInput } from './terminalInput'
 import { encoder, maxInputBytes, pasteProblem, terminalText } from './terminalIO'
 
 const props = defineProps<{
@@ -25,6 +26,7 @@ const input = useTemplateRef<HTMLInputElement>('input')
 const fit = new FitAddon()
 const search = new SearchAddon()
 let terminal: Terminal | undefined
+let releaseInput: (() => void) | undefined
 let observer: ResizeObserver | undefined
 let frame = 0
 let reported: { cols: number; rows: number } | undefined
@@ -183,10 +185,8 @@ function syncView() {
   if (!terminal) return
   terminal.options.disableStdin = props.stopped || !props.visible
   if (!props.visible || !props.searching) query.value = ''
-  if (!props.visible) {
-    terminal.blur()
-    return
-  }
+  if (props.stopped || !props.visible) terminal.blur()
+  if (!props.visible) return
   fitToView()
   if (props.searching) input.value?.focus({ preventScroll: true })
   else if (!props.stopped) terminal.focus()
@@ -229,6 +229,7 @@ onMounted(() => {
   term.loadAddon(fit)
   term.loadAddon(search)
   term.open(host)
+  releaseInput = bindTerminalInput(term, (message) => emit('toast', message))
   term.attachCustomKeyEventHandler((event) => {
     if (props.stopped || !props.visible) return false
     if (event.altKey || !(event.ctrlKey || event.metaKey)) return true
@@ -249,6 +250,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   for (const reject of pending) reject(new Error('终端已关闭'))
   pending.clear()
+  releaseInput?.()
   terminal?.dispose()
   terminal = undefined
 })

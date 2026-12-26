@@ -152,6 +152,117 @@ try {
   await page.keyboard.insertText('雾港')
   const typed = [97, 3, ...Buffer.from('雾港')]
   assert.deepEqual((await events()).input, typed)
+
+  // Ctrl+K moves focus to the directory before the terminal receives keyup.
+  await page.keyboard.down('Control')
+  await page.keyboard.down('k')
+  await setState({ visible: false })
+  await page.keyboard.up('k')
+  await page.keyboard.up('Control')
+  await setState({ visible: true })
+  assert.ok(await focused())
+  await textarea.evaluate((target) => {
+    target.dispatchEvent(
+      new InputEvent('input', { inputType: 'insertText', data: 'script', bubbles: true }),
+    )
+    target.dispatchEvent(new KeyboardEvent('keyup', { key: 'k', bubbles: true }))
+  })
+  assert.deepEqual((await events()).input, typed)
+  await page.keyboard.insertText('首行')
+  assert.deepEqual((await events()).input, [...typed, ...Buffer.from('首行')])
+  typed.push(...Buffer.from('首行'))
+  await page.keyboard.insertText('拒绝\n多行')
+  await page.keyboard.insertText('拒绝\x1b')
+  assert.deepEqual((await events()).input, typed)
+  assert.deepEqual((await events()).notifications.slice(-2), [
+    '已阻止输入多行文本或控制字符',
+    '已阻止输入多行文本或控制字符',
+  ])
+  const ime = await context.newCDPSession(page)
+  await ime.send('Input.imeSetComposition', { text: 'pin', selectionStart: 3, selectionEnd: 3 })
+  const preview = page.locator('.composition-view.active')
+  assert.equal(await preview.textContent(), 'pin')
+  assert.ok(await preview.isVisible())
+  await textarea.evaluate((target) => {
+    target.dispatchEvent(
+      new InputEvent('beforeinput', {
+        data: 'script',
+        inputType: 'insertText',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    for (const type of ['textInput', 'compositionend']) {
+      target.dispatchEvent(new CompositionEvent(type, { data: 'pin', bubbles: true }))
+    }
+  })
+  assert.deepEqual((await events()).input, typed)
+  await ime.send('Input.imeSetComposition', { text: 'pin2', selectionStart: 4, selectionEnd: 4 })
+  assert.equal(await preview.textContent(), 'pin2')
+  assert.deepEqual((await events()).input, typed)
+  await ime.send('Input.insertText', { text: '拼' })
+  await page.waitForFunction((size) => window.harness.events.input.length >= size, typed.length + 3)
+  typed.push(...Buffer.from('拼'))
+  assert.deepEqual((await events()).input, typed)
+  assert.equal(await preview.count(), 0)
+  const compose = (text) =>
+    ime.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    })
+  await compose('cancel')
+  await compose('')
+  assert.equal(await preview.count(), 0)
+  assert.deepEqual((await events()).input, typed)
+  await compose('discard')
+  await setState({ searching: true })
+  assert.equal(await preview.count(), 0)
+  await search.fill('查找')
+  await setState({ searching: false })
+  assert.ok(await focused())
+  assert.deepEqual((await events()).input, typed)
+  await compose('hidden')
+  await setState({ visible: false })
+  assert.equal(await preview.count(), 0)
+  await setState({ visible: true })
+  assert.ok(await focused())
+  assert.deepEqual((await events()).input, typed)
+  await compose('stop')
+  await setState({ stopped: true })
+  assert.equal(await preview.count(), 0)
+  await setState({ stopped: false })
+  assert.ok(await focused())
+  assert.deepEqual((await events()).input, typed)
+  await compose('unsafe')
+  await ime.send('Input.insertText', { text: '拒绝\n多行' })
+  assert.deepEqual((await events()).input, typed)
+  assert.equal((await events()).notifications.at(-1), '已阻止输入多行文本或控制字符')
+  for (let i = 0; i < 2; i++) {
+    await compose('er')
+    await ime.send('Input.insertText', { text: '二' })
+    typed.push(...Buffer.from('二'))
+    assert.deepEqual((await events()).input, typed)
+  }
+  await ime.detach()
+  await page.keyboard.insertText('返')
+  await page.keyboard.insertText('回')
+  await page.keyboard.press('Enter')
+  typed.push(...Buffer.from('返回\r'))
+  assert.deepEqual((await events()).input, typed)
+  await page.keyboard.press('a')
+  await page.keyboard.insertText('正常')
+  typed.push(...Buffer.from('a正常'))
+  assert.deepEqual((await events()).input, typed)
+  await page.keyboard.type('AbC12!~')
+  await page.keyboard.press('Shift+A')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Backspace')
+  typed.push(...Buffer.from('AbC12!~A\x1b[A\x7f'))
+  assert.deepEqual((await events()).input, typed)
+  await page.keyboard.insertText('拒绝\u2028换行')
+  await page.keyboard.insertText('拒绝\u202e方向')
+  assert.deepEqual((await events()).input, typed)
   // xterm consumes the first output after a keystroke synchronously. Drain that
   // write so the disposal case below exercises a genuinely pending callback.
   await write('\x1b[0m')
