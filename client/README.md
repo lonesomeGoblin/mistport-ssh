@@ -159,9 +159,9 @@ pnpm --dir client exec tauri build --bundles nsis --config src-tauri/tauri.nsis.
 Get-FileHash -Algorithm SHA256 -Path "$env:CARGO_TARGET_DIR/release/bundle/nsis/*-setup.exe"
 ```
 
-核验安装包来源和哈希。仅在无现有会话和数据的测试用户下安装。当前用户安装，缺少 WebView2 时中止。关闭应用后，将实际安装目录传入下方命令。该检查针对本地未签名安装，逐字节核对 NSIS 标记之外的程序内容及随包许可。签名会改变二进制，分发前还需单独核验原生依赖许可与签名状态。
+核验安装包来源和哈希。仅在无现有会话和数据的测试用户下安装。当前用户安装，缺少 WebView2 时中止。关闭应用后，将实际安装目录传入下方命令。检查工具要求未签名安装目录中只有主程序、非空卸载器与 `licenses` 目录。该目录只应包含五份随包资源。它拒绝额外文件、目录链接及带额外硬链接的已安装文件，逐字节核对 NSIS 标记之外的程序内容及五份资源。它不验证卸载器内容或安装后的并发改动。签名会改变二进制，分发前还需单独核验原生依赖许可与签名状态。
 
-Verify the source and digest before running setup in a disposable account. Setup targets the current user and requires WebView2. Close the app, then substitute the actual installation directory below. The check compares unsigned executables with the Tauri NSIS marker accounted for and verifies packaged notices. Signing changes executable bytes. Native notices and signing status require separate checks before distribution.
+Verify the source and digest before running setup in a disposable account. Setup targets the current user and requires WebView2. Close the app, then substitute the actual installation directory below. The unsigned installation must contain only the app, a nonempty uninstaller and a `licenses` directory with exactly five resources. The check rejects unexpected entries, linked directories and additional hard links to installed files. It compares the app bytes except for the Tauri NSIS marker and verifies all five resources. It does not authenticate the uninstaller or guard against concurrent changes. Signing changes executable bytes. Native notices and signing status require separate checks before distribution.
 
 ```powershell
 $installation = Join-Path $env:LOCALAPPDATA 'Mistport SSH'
