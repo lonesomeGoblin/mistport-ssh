@@ -5,7 +5,7 @@
 | Content | Handling |
 | --- | --- |
 | Hosts, favorites, file drafts and model settings | The sample session uses memory. Reloading restores initial examples |
-| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites, jump routes and the last successful login time locally in plain text. Development uses a separate directory. The database contains no passwords |
+| Desktop inventory | SQLite stores addresses, ports, usernames, groups, tags, authentication preferences, favorites, jump routes and the last successful login time locally in plain text. Development uses a separate subdirectory under the same app data directory. [Back up both inventories before uninstalling](./download.md#uninstall-data). The database contains no passwords |
 | Theme and cropped background | Stored in the current tab’s session storage. Remove the background to clear the picture |
 | Offline sample download folder setting | Displays a name after explicit selection. No remote transfer or file write occurs |
 | Sample terminal and chat | Sample text. Switching models sends nothing. Copy buttons change the system clipboard |

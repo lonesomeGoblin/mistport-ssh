@@ -27,7 +27,17 @@ Upgrading and rolling back between two builds of the same code preserved the inv
 - **Upgrading** selects **Uninstall before installing** by default. If you have no backup yet, click **Cancel** on this page. In testing, cancellation preserved the installation record and the hashes of the app and uninstaller.
 - **Rolling back** disables **Do not uninstall**. The older installer cannot overwrite the newer build in place. Back up the newer data separately, uninstall the newer build and install the verified older test package.
 
-The uninstaller may ask you to choose a language first. To keep the host inventory, leave the **Delete the application data** checkbox clear. It is unchecked by default in the test builds. Selecting it can remove local profiles and trust records. An older build may still be unable to read the newer inventory.
+### Keep your inventory when uninstalling {#uninstall-data}
+
+The uninstaller may ask you to choose a language first. To keep the host inventory, leave the **Delete the application data** checkbox clear. It is unchecked by default in the test builds. An older build may still be unable to read the newer inventory.
+
+**Close both the installed app and the development build. Keep backups outside the app data directory.** The default Windows installation uses `%LOCALAPPDATA%\io.github.lonesomegoblin.mistport-ssh`. Check the directory name if your test build has a different application identifier.
+
+- The installed app uses `profiles.sqlite3` in this directory. A development build with the same identifier uses `development\profiles.sqlite3`.
+- Selecting the checkbox and confirming removal clears the entire app data directory. This can remove profiles, trust records, the development subdirectory and any backups or downloads stored inside.
+- The uninstall script also attempts to remove the roaming directory `%APPDATA%\io.github.lonesomegoblin.mistport-ssh`. Keep backups in a protected location outside both directories.
+
+In both isolated tests, selecting the checkbox and clicking **Cancel** preserved the inventory. In the first test, the host list was empty after confirming deletion and reinstalling. Restoring a copy of the same-version backup with the app closed brought back the test host on both subsequent launches. In the second test, confirming deletion also removed an empty test inventory placed in the development subdirectory. Neither test launched the development build or put data in the roaming directory.
 
 ### If you cancel an upgrade
 
