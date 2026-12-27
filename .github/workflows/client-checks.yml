@@ -1,6 +1,11 @@
 name: Windows client checks
 
 on:
+  workflow_call:
+    inputs:
+      cross_revision:
+        required: true
+        type: boolean
   push:
     branches: [main, develop, 'release/*']
     paths:
@@ -30,6 +35,7 @@ jobs:
       github.repository == 'lonesomeGoblin/mistport-ssh' &&
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
+      (!inputs.cross_revision || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) &&
       ((github.event_name == 'push' && !github.event.deleted) ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.id == github.event.repository.id &&
@@ -177,28 +183,83 @@ jobs:
       - name: Check production assets and startup isolation in Edge
         run: pnpm.exe run production
 
+      - name: Check out the reviewed upgrade baseline
+        if: inputs.cross_revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ce1c1418ebda07f82b12465ffa8f68494eaa9a8d
+          path: previous
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /client/
+            /LICENSE
+            /.gitattributes
+            /.gitignore
+
+      - name: Check the revision pair and prepare the baseline offline
+        if: inputs.cross_revision
+        run: |
+          $previous = Join-Path $env:GITHUB_WORKSPACE 'previous'
+          $baseline = git -C $previous rev-parse HEAD
+          if ($LASTEXITCODE -or $baseline -cne 'ce1c1418ebda07f82b12465ffa8f68494eaa9a8d') {
+            throw 'Unreviewed baseline'
+          }
+          $current = git rev-parse HEAD
+          if ($LASTEXITCODE -or $current -cne $env:GITHUB_SHA) { throw 'Unexpected upgrade revision' }
+          # Both packages must use the same dependency inventory and packaging policy.
+          foreach ($path in 'LICENSE', 'client/package.json', 'client/pnpm-lock.yaml', 'client/patches',
+                   'client/pnpm-workspace.yaml', 'client/.npmrc', 'client/src-tauri/Cargo.toml',
+                   'client/src-tauri/Cargo.lock', 'client/src-tauri/tauri.conf.json',
+                   'client/src-tauri/tauri.nsis.conf.json', 'client/src-tauri/installer-hooks.nsh') {
+            $before = git -C $previous rev-parse --verify "HEAD:$path"
+            if ($LASTEXITCODE) { throw "Missing baseline input $path" }
+            $after = git rev-parse --verify "HEAD:$path"
+            if ($LASTEXITCODE -or $before -cne $after) { throw "Review a new baseline for $path" }
+          }
+          $oldLogin = git -C $previous rev-parse --verify HEAD:client/src-tauri/src/credentials.rs
+          if ($LASTEXITCODE) { throw 'Missing baseline credential source' }
+          $newLogin = git rev-parse --verify HEAD:client/src-tauri/src/credentials.rs
+          if ($LASTEXITCODE -or $oldLogin -ceq $newLogin) { throw 'Expected distinct credential implementations' }
+          Write-Output "Upgrade revisions $baseline -> $current"
+          Push-Location -LiteralPath (Join-Path $previous 'client')
+          try {
+            pnpm.exe install --offline --frozen-lockfile --ignore-scripts
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
       - name: Build and verify the unsigned NSIS package on a disposable runner
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         env:
           CARGO_NET_OFFLINE: 'true'
           MISTPORT_AGENT_RUNNER: ${{ runner.environment }}
+          MISTPORT_CROSS_REVISION: ${{ inputs.cross_revision }}
           MISTPORT_PACKAGE_RUNNER: ${{ runner.environment }}
           MISTPORT_VAULT_RUNNER: ${{ runner.environment }}
         run: |
           if ($env:MISTPORT_PACKAGE_RUNNER -cne 'github-hosted') { throw 'Expected a hosted runner' }
           $env:MISTPORT_ARCHIVES = Join-Path $env:RUNNER_TEMP 'mistport-archives'
           $target = Join-Path $env:RUNNER_TEMP 'mistport-package'
-          $env:CARGO_TARGET_DIR = (New-Item -ItemType Directory -Path $target -ErrorAction Stop).FullName
+          $null = New-Item -ItemType Directory -Path $target -ErrorAction Stop
           . ./tests/installed-runner.ps1
           . ./tests/nsis-package.ps1
           $baseVersion = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
-          $release = Join-Path $target 'release'
+          $client = $PWD.Path
           $config = 'src-tauri/tauri.nsis.conf.json'
           foreach ($slot in 'baseline', 'upgrade') {
+            $source = $client
+            $env:CARGO_TARGET_DIR = $target
+            if ($slot -eq 'baseline' -and $env:MISTPORT_CROSS_REVISION -eq 'true') {
+              $source = Join-Path $env:GITHUB_WORKSPACE 'previous/client'
+              $env:CARGO_TARGET_DIR = Join-Path $target 'previous-build'
+            }
+            Set-Location -LiteralPath $source
+            $release = Join-Path $env:CARGO_TARGET_DIR 'release'
             $version = $baseVersion
             if ($slot -eq 'upgrade') {
-              # Same reviewed sources and dependency inventory. Only the test
-              # installation version changes. Neither build is distributed.
+              # Bump the test installation version only. Neither build is distributed.
               $version = Get-MistportUpgradeVersion $baseVersion
               $overlay = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json -AsHashtable
               $overlay['version'] = $version
@@ -207,7 +268,7 @@ jobs:
             }
             pnpm.exe exec tauri build --bundles nsis --config $config '--' --frozen
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            if (-not (Test-Path -LiteralPath (Join-Path $target '.tauri') -PathType Container)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $env:CARGO_TARGET_DIR '.tauri') -PathType Container)) {
               throw 'Missing NSIS tool cache after build'
             }
             python -I -B tools/nsis_cache.py
@@ -230,6 +291,7 @@ jobs:
               $env:MISTPORT_BASE_SETUP = $build.SetupHash
               $env:MISTPORT_BASE_SOURCE = $build.SourceHash
             } else {
+              if ($build.SourceHash -ceq $env:MISTPORT_BASE_SOURCE) { throw 'Expected distinct executables' }
               $env:MISTPORT_NEXT_SETUP = $build.SetupHash
               $env:MISTPORT_NEXT_SOURCE = $build.SourceHash
             }

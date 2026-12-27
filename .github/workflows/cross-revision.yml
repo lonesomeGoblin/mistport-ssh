@@ -1,0 +1,23 @@
+name: Windows cross-revision upgrade
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/cross-revision.yml'
+      - 'client/tests/installed-package.ps1'
+      - 'client/src-tauri/src/credentials/windows/tests/installed.rs'
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: >-
+      github.repository == 'lonesomeGoblin/mistport-ssh' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      !github.event.deleted
+    uses: ./.github/workflows/client-checks.yml
+    with:
+      cross_revision: true
