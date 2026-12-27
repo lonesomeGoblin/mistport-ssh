@@ -125,15 +125,7 @@ Start-MistportDesktop $installed {
   }
   Wait-MistportHistory (Join-Path $profileRoot 'profiles.sqlite3') $Port $After
   if ($clipboard) {
-    if ($debugPort -lt 1 -or $debugPort -gt 65535) { throw 'Invalid WebView port' }
-    $listeners = @(Get-NetTCPConnection -LocalPort $debugPort -State Listen)
-    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') {
-      throw 'Expected a loopback-only WebView'
-    }
-    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($listeners[0].OwningProcess)"
-    if ($owner.Name -ne 'msedgewebview2.exe' -or $owner.ParentProcessId -ne $Window.Current.ProcessId) {
-      throw 'Unexpected WebView owner'
-    }
+    Confirm-MistportWebView $Window $debugPort
     # No clipboard readback or global keystrokes. A fixed peer checks the received bytes.
     try {
       Set-Clipboard -Value '雾港'

@@ -18,8 +18,31 @@ function Wait-MistportControl($Window, [string]$Name, [string]$Id) {
   throw "Missing enabled control: $Name"
 }
 
+function Confirm-MistportWebView($Window, [int]$Port) {
+  if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid WebView port' }
+  $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+  if (!$listeners.Count) {
+    # Report only presence flags, never the process arguments or profile path.
+    $filter = "Name='msedgewebview2.exe' AND ParentProcessId=$($Window.Current.ProcessId)"
+    $children = @(Get-CimInstance Win32_Process -Filter $filter)
+    $requested = @($children | Where-Object { $_.CommandLine -match "--remote-debugging-port=$Port(\s|$)" })
+    throw "No WebView listener. Direct WebViews: $($children.Count). With requested port: $($requested.Count)."
+  }
+  if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') {
+    throw 'Expected a loopback-only WebView'
+  }
+  $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($listeners[0].OwningProcess)"
+  if ($owner.Name -ne 'msedgewebview2.exe' -or $owner.ParentProcessId -ne $Window.Current.ProcessId) {
+    throw 'Unexpected WebView owner'
+  }
+}
+
 function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [switch]$InspectTerminal) {
-  $environment = @{ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility' }
+  $start = [Diagnostics.ProcessStartInfo]::new($Executable)
+  $start.WorkingDirectory = Split-Path -Parent $Executable
+  $start.UseShellExecute = $false
+  $start.WindowStyle = 'Hidden'
+  $start.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--force-renderer-accessibility'
   $debugPort = 0
   if ($InspectTerminal) {
     . "$PSScriptRoot/installed-runner.ps1"
@@ -36,10 +59,13 @@ function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [swi
     } finally {
       $probe.Stop()
     }
-    $environment.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += " --remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
+    # A prior launch may still own the default browser process. Isolate only
+    # this WebView. The app inventory and credential binding stay unchanged.
+    $folder = Join-Path $env:RUNNER_TEMP ("mistport-webview-" + [guid]::NewGuid().ToString('N'))
+    $start.Environment['WEBVIEW2_USER_DATA_FOLDER'] = (New-Item -ItemType Directory -Path $folder).FullName
+    $start.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] += " --remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
   }
-  $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path -Parent $Executable) `
-    -WindowStyle Hidden -Environment $environment -PassThru
+  $app = [Diagnostics.Process]::Start($start)
   try {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -55,6 +81,7 @@ function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [swi
     foreach ($label in '未连接', '0 个终端', '开发版 · SSH') {
       $null = Wait-MistportControl $window $label
     }
+    if ($InspectTerminal) { Confirm-MistportWebView $window $debugPort }
     & $Exercise $window $debugPort
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
       throw 'Desktop did not exit cleanly'
