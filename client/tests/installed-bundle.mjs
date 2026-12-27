@@ -63,18 +63,20 @@ assert.equal(digest(binary), digest(source), 'Unexpected installed executable co
 
 const tauri = fileURLToPath(new URL('../src-tauri/', import.meta.url))
 const { bundle } = JSON.parse(await readFile(resolve(tauri, 'tauri.nsis.conf.json'), 'utf8'))
-const resources = Object.entries(bundle.resources)
-const outputs = resources.map(([, output]) => output).sort()
-assert.deepEqual(outputs, [
-  'licenses/LICENSE',
-  'licenses/THIRD-PARTY-css-render.txt',
-  'licenses/THIRD-PARTY-native.txt',
-  'licenses/THIRD-PARTY.txt',
-  'licenses/native.cdx.json',
-])
+// The config drives packaging, so it cannot also define which inputs count as
+// the license and notices. Check both sides before resolving any resource path.
+const expectedResources = {
+  '../../LICENSE': 'licenses/LICENSE',
+  'target/notices/THIRD-PARTY-native.txt': 'licenses/THIRD-PARTY-native.txt',
+  'target/notices/native.cdx.json': 'licenses/native.cdx.json',
+  '../dist/THIRD-PARTY.txt': 'licenses/THIRD-PARTY.txt',
+  '../dist/THIRD-PARTY-css-render.txt': 'licenses/THIRD-PARTY-css-render.txt',
+}
+assert.deepEqual(bundle.resources, expectedResources, 'Unexpected NSIS resource mapping')
+const resources = Object.entries(expectedResources)
 await checkDirectory(
   resolve(root, 'licenses'),
-  outputs.map((name) => basename(name)),
+  resources.map(([, output]) => basename(output)),
 )
 for (const [input, output] of resources) {
   const expected = resolve(tauri, input)

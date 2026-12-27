@@ -5,12 +5,13 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 
 // Exercise the actual CLI on a private tree. The synthetic PE headers are data only.
@@ -21,27 +22,29 @@ async function installation() {
   const root = await mkdtemp(join(parent, 'bundle-'))
   onTestFinished(() => rm(root, { recursive: true }))
   const app = join(root, 'installed')
-  const tauri = join(root, 'src-tauri')
-  const script = join(root, 'tests/installed-bundle.mjs')
+  const tauri = join(root, 'client/src-tauri')
+  const script = join(root, 'client/tests/installed-bundle.mjs')
   const original = join(root, 'mistport-ssh.exe')
   const installed = join(app, 'mistport-ssh.exe')
   await mkdir(join(app, 'licenses'), { recursive: true })
-  await mkdir(tauri)
-  await mkdir(join(root, 'tests'))
+  await mkdir(tauri, { recursive: true })
+  await mkdir(dirname(script))
   await copyFile(join(import.meta.dirname, 'installed-bundle.mjs'), script)
-  const resources: Record<string, string> = {}
-  for (const name of [
-    'LICENSE',
-    'THIRD-PARTY-css-render.txt',
-    'THIRD-PARTY-native.txt',
-    'THIRD-PARTY.txt',
-    'native.cdx.json',
+  for (const source of [
+    '../../LICENSE',
+    'target/notices/THIRD-PARTY-native.txt',
+    'target/notices/native.cdx.json',
+    '../dist/THIRD-PARTY.txt',
+    '../dist/THIRD-PARTY-css-render.txt',
   ]) {
-    resources[name] = 'licenses/' + name
-    await writeFile(join(tauri, name), name)
+    const name = basename(source)
+    const input = join(tauri, source)
+    await mkdir(dirname(input), { recursive: true })
+    await writeFile(input, name)
     await writeFile(join(app, 'licenses', name), name)
   }
-  await writeFile(join(tauri, 'tauri.nsis.conf.json'), JSON.stringify({ bundle: { resources } }))
+  const config = join(tauri, 'tauri.nsis.conf.json')
+  await copyFile(join(import.meta.dirname, '../src-tauri/tauri.nsis.conf.json'), config)
   const data = Buffer.alloc(256)
   data.write('MZ')
   data.writeUInt32LE(64, 60)
@@ -65,7 +68,7 @@ async function installation() {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(reason)
   }
-  return { root, app, original, check, rejected }
+  return { root, app, original, config, check, rejected }
 }
 
 it('仅接受带 NSIS 标记和五项匹配资源的安装副本', async () => {
@@ -75,6 +78,28 @@ it('仅接受带 NSIS 标记和五项匹配资源的安装副本', async () => {
   expect(JSON.parse(result.stdout)).toMatchObject({ licenses: 5, bytes: 256 })
   await writeFile(join(app, 'licenses/LICENSE'), 'changed')
   rejected('licenses/LICENSE')
+})
+
+it('即使安装副本与错误的打包配置一致，也拒绝许可和清单错位', async () => {
+  const { app, original, config, rejected } = await installation()
+  const text = await readFile(config, 'utf8')
+  const swapped = text
+    .replace('licenses/LICENSE', 'licenses/temporary')
+    .replace('licenses/native.cdx.json', 'licenses/LICENSE')
+    .replace('licenses/temporary', 'licenses/native.cdx.json')
+  await writeFile(config, swapped)
+  await writeFile(join(app, 'licenses/LICENSE'), 'native.cdx.json')
+  await writeFile(join(app, 'licenses/native.cdx.json'), 'LICENSE')
+  rejected('Unexpected NSIS resource mapping', '--record-uninstaller')
+  await expect(lstat(original + '.uninstaller.sha256')).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('拒绝用同名同内容的替代文件作为清单来源', async () => {
+  const { config, rejected } = await installation()
+  const text = await readFile(config, 'utf8')
+  await writeFile(join(dirname(config), 'native.cdx.json'), 'native.cdx.json')
+  await writeFile(config, text.replace('target/notices/native.cdx.json', 'native.cdx.json'))
+  rejected('Unexpected NSIS resource mapping')
 })
 
 it.each(['extra.dll', 'licenses/extra.txt'])('拒绝未列出的安装文件 %s', async (file) => {
