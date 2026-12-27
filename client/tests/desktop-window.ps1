@@ -3,7 +3,7 @@ using namespace System.Windows.Automation
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-function Wait-MistportControl($Window, [string]$Name, [string]$Id) {
+function Wait-MistportControl($Window, [string]$Name, [string]$Id, [int]$TimeoutSeconds = 20) {
   $condition = [PropertyCondition]::new([AutomationElement]::NameProperty, $Name)
   if ($Id) {
     $byId = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, $Id)
@@ -14,7 +14,7 @@ function Wait-MistportControl($Window, [string]$Name, [string]$Id) {
     $control = $Window.FindFirst([TreeScope]::Descendants, $condition)
     if ($control -and $control.Current.IsEnabled) { return $control }
     Start-Sleep -Milliseconds 150
-  } while ($clock.Elapsed.TotalSeconds -lt 20)
+  } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
   throw "Missing enabled control: $Name"
 }
 

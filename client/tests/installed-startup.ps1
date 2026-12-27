@@ -1,6 +1,6 @@
 # No global keystrokes. Only the hosted runner may attempt a saved login.
 param(
-  [ValidateSet('Offline', 'Trust', 'Login', 'Changed', 'Agent')][string]$Stage = 'Offline',
+  [ValidateSet('Offline', 'Trust', 'Login', 'Rejected', 'TimedOut', 'Changed', 'Agent')][string]$Stage = 'Offline',
   [int]$Port,
   [string]$Fingerprint,
   [string]$Previous,
@@ -119,7 +119,25 @@ Start-MistportDesktop $installed {
     }
     Confirm-MistportLoginTarget $Window $Port
   }
+  $loginClock = [Diagnostics.Stopwatch]::StartNew()
   Invoke-MistportButton $Window '登录并打开终端'
+  if ($Stage -in 'Rejected', 'TimedOut') {
+    if ($Stage -eq 'TimedOut') {
+      # Allow time for the full 20-second application deadline plus UI dispatch.
+      $null = Wait-MistportControl $Window '登录未完成' 'login-title' -TimeoutSeconds 35
+      if ($loginClock.Elapsed.TotalSeconds -lt 20) { throw 'Login timed out prematurely' }
+      $null = Wait-MistportControl $Window '登录超时，未建立会话'
+    } else {
+      $null = Wait-MistportControl $Window '登录未完成' 'login-title'
+      $null = Wait-MistportControl $Window '认证未通过。请核对用户名、登录方式和服务器授权。'
+    }
+    Invoke-MistportButton $Window '返回连接中心'
+    foreach ($label in "Mistport loopback tester@127.0.0.1:$Port", '未连接', '0 个终端') {
+      $null = Wait-MistportControl $Window $label
+    }
+    Write-Host "Installed WebView2: $Stage returned to the directory with no terminal"
+    return
+  }
   foreach ($label in '已连接', '1 个终端', '开发版 · SSH 直连') {
     $null = Wait-MistportControl $Window $label
   }

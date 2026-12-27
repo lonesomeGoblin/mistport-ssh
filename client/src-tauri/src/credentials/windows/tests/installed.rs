@@ -22,6 +22,7 @@ use tokio::{net::TcpListener, time::timeout};
 #[derive(Default)]
 struct Events {
     attempts: AtomicUsize,
+    verified: AtomicUsize,
     shells: AtomicUsize,
     clipboard: std::sync::Mutex<Clipboard>,
 }
@@ -80,9 +81,15 @@ fn clipboard_protocol_checks_boundaries_and_rejects_extra_input() {
     assert!(clipboard.receive(b"\x1b[200~").is_err());
 }
 
+enum Reply {
+    Accept,
+    Reject,
+    Late,
+}
+
 struct Peer {
     events: Arc<Events>,
-    password: Option<Arc<Secret>>,
+    login: Option<(Arc<Secret>, Reply)>,
     pty: Option<ChannelId>,
     clipboard_channel: Option<ChannelId>,
 }
@@ -96,10 +103,21 @@ impl server::Handler for Peer {
         password: &str,
     ) -> Result<server::Auth, Self::Error> {
         self.events.attempts.fetch_add(1, SeqCst);
-        if user == "tester" && self.password.take().is_some_and(|p| p.expose() == password) {
-            Ok(server::Auth::Accept)
-        } else {
-            Ok(server::Auth::reject())
+        let Some((expected, reply)) = self.login.take() else {
+            return Ok(server::Auth::reject());
+        };
+        if user != "tester" || expected.expose() != password {
+            return Ok(server::Auth::reject());
+        }
+        self.events.verified.fetch_add(1, SeqCst);
+        match reply {
+            Reply::Accept => Ok(server::Auth::Accept),
+            Reply::Reject => Ok(server::Auth::reject()),
+            Reply::Late => {
+                // The installed client's authentication deadline is 20 seconds.
+                tokio::time::sleep(Duration::from_secs(25)).await;
+                Ok(server::Auth::Accept)
+            }
         }
     }
 
@@ -258,23 +276,26 @@ async fn hosted_installed_login() {
         let events = events.clone();
         let password = password.clone();
         async move {
-            // First trust, then a probe and a pinned login on each installation.
             // No probe, including the final rotation, can authenticate.
             let exchanges = [
-                (&original, false),
-                (&original, false),
-                (&original, true),
-                (&original, false),
-                (&original, true),
-                (&original, false),
-                (&original, true),
-                (&changed, false),
+                (&original, None), // first trust
+                (&original, None),
+                (&original, Some(Reply::Accept)), // baseline
+                (&original, None),
+                (&original, Some(Reply::Reject)), // upgrade
+                (&original, None),
+                (&original, Some(Reply::Late)),
+                (&original, None),
+                (&original, Some(Reply::Accept)), // retry
+                (&original, None),
+                (&original, Some(Reply::Accept)), // rollback
+                (&changed, None),
             ];
             for (config, login) in exchanges {
                 let (socket, _) = listener.accept().await.unwrap();
                 let peer = Peer {
                     events: events.clone(),
-                    password: login.then(|| password.clone()),
+                    login: login.map(|reply| (password.clone(), reply)),
                     pty: None,
                     clipboard_channel: None,
                 };
@@ -305,6 +326,7 @@ async fn hosted_installed_login() {
     assert!(target.read().unwrap().unwrap().expose() == password.expose());
 
     let mut connected = host;
+    let mut attempts = 0;
     for (index, action) in [None, Some("Upgrade"), Some("Rollback")]
         .into_iter()
         .enumerate()
@@ -314,8 +336,24 @@ async fn hosted_installed_login() {
             assert!(inventory(&path, port, &key) == connected);
             assert!(target.read().unwrap().unwrap().expose() == password.expose());
         }
+        if action == Some("Upgrade") {
+            // The right password must reach the pinned peer. A missing vault entry
+            // or an unrelated network failure cannot stand in for server refusal.
+            let before = std::fs::read(&path).unwrap();
+            for stage in ["Rejected", "TimedOut"] {
+                exercise(stage, port, &key, None, connected.order);
+                attempts += 1;
+                assert_eq!(events.attempts.load(SeqCst), attempts);
+                assert_eq!(events.verified.load(SeqCst), attempts);
+                assert_eq!(events.shells.load(SeqCst), index);
+                assert!(std::fs::read(&path).unwrap() == before);
+                assert!(inventory(&path, port, &key) == connected);
+                assert!(target.read().unwrap().unwrap().expose() == password.expose());
+            }
+        }
         exercise("Login", port, &key, None, connected.order);
-        assert_eq!(events.attempts.load(SeqCst), index + 1);
+        attempts += 1;
+        assert_eq!(events.attempts.load(SeqCst), attempts);
         assert_eq!(events.shells.load(SeqCst), index + 1);
         let updated = inventory(&path, port, &key);
         assert!(updated.order > connected.order);
@@ -328,7 +366,8 @@ async fn hosted_installed_login() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(events.attempts.load(SeqCst), 3);
+    assert_eq!(events.attempts.load(SeqCst), 5);
+    assert_eq!(events.verified.load(SeqCst), 5);
     assert_eq!(events.shells.load(SeqCst), 3);
     assert_eq!(events.clipboard.lock().unwrap().step, DIALOGUE.len());
     assert!(inventory(&path, port, &key) == connected);
