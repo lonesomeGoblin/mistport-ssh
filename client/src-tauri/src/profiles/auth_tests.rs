@@ -5,9 +5,11 @@ use super::{
 
 // Insert the destination first and bind it to a later gateway so a row-wise
 // import with immediate foreign keys would fail. Keep the original rowids sparse.
-fn v3(path: &TestDb) -> Vec<Profile> {
+fn legacy_route(path: &TestDb, auth: &str) -> ProfileStore {
     let mut store = legacy(path);
-    let mut leaf = store.save(draft("leaf")).unwrap();
+    let mut leaf = draft("leaf");
+    leaf.auth = auth.into();
+    let mut leaf = store.save(leaf).unwrap();
     let mut gate = draft("gateway");
     gate.auth = "password".into();
     gate.host = "jump.invalid".into();
@@ -28,7 +30,29 @@ fn v3(path: &TestDb) -> Vec<Profile> {
         .unwrap();
     store.record_login(&leaf, Some(&gate)).unwrap();
     store.record_login(&gate, None).unwrap();
-    store.list().unwrap()
+    store
+}
+
+fn v3(path: &TestDb) -> Vec<Profile> {
+    legacy_route(path, "agent").list().unwrap()
+}
+
+#[cfg(windows)]
+impl AsRef<Path> for TestDb {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(windows)]
+impl ProfileStore {
+    // Give the vault tests a legacy connection without opening it through the
+    // current constructor, which would migrate the database before seeding.
+    pub(crate) fn v3_password_route() -> (impl AsRef<Path>, Self) {
+        let path = TestDb::new();
+        let store = legacy_route(&path, "password");
+        (path, store)
+    }
 }
 
 #[test]

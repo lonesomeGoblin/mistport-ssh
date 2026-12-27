@@ -313,6 +313,7 @@ mod tests {
 
     #[cfg(feature = "hosted-vault-test")]
     mod installed;
+    mod migration;
 
     #[cfg(feature = "hosted-vault-test")]
     fn require_disposable_runner() {

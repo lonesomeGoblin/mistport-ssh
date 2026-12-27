@@ -153,6 +153,7 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --frozen --tests --features hosted-vault-test -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($case in 'credentials::windows::tests::hosted_vault_round_trip',
+                            'credentials::windows::tests::migration::hosted_vault_migration',
                             'chat::transport::tests::https::hosted_vault_approved_delivery') {
             $result = cargo test --manifest-path src-tauri/Cargo.toml --frozen --features hosted-vault-test $case -- --exact
             if ($LASTEXITCODE) { throw 'Hosted credential check failed' }
