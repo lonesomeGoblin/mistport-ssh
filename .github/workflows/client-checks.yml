@@ -234,6 +234,13 @@ jobs:
               $env:MISTPORT_NEXT_SOURCE = $build.SourceHash
             }
           }
+          $probe = Join-Path $target 'webview-version.exe'
+          if (Test-Path -LiteralPath $probe) { throw 'Expected a fresh WebView2 probe path' }
+          & (Join-Path $target '.tauri/nsis-3.13/makensis.exe') /V2 "/DOUTPUT=$probe" tests/webview-version.nsi
+          if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw 'WebView2 probe build failed' }
+          $result = Start-Process -FilePath $probe -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'WebView2 version check failed' }
+          Write-Output 'WebView2 version checks passed'
           & ./tests/installed-package.ps1 -Action Install
           try {
             $inventory = & ./tests/installed-startup.ps1
