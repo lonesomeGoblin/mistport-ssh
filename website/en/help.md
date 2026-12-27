@@ -10,6 +10,12 @@ For the development server, run `pnpm --dir client fixture` to enable sample dat
 
 Search runs inside the current group. Select **全部连接** (All connections), press **Ctrl + K** and enter `nginx`. If the host appears, check the previous group, tags or favorite status.
 
+## Why didn’t a terminal open after signing in through a jump host?
+
+If you see **服务器没有确认终端或 Shell 请求。** (The server did not confirm the terminal or shell request), the destination has authenticated your account, but the client could not open an interactive terminal. Select **返回连接中心** (Return to the connection center) and check the destination and account. Ask the administrator to confirm that the account can request a pseudoterminal (PTY) and start an interactive shell. Then double-click the destination to retry.
+
+If you select **取消连接** (Cancel connection) while waiting for terminal confirmation or the request times out, **上次连接** (Last connection) stays unchanged. The client keeps both fingerprints you explicitly trusted. If either changes on retry, stop and verify it independently.
+
 ## Why is there only one terminal for this host?
 
 Reopening a connected host selects its first live tab. Select **+** beside the tabs to add a terminal. In the offline sample, **断开连接** (Disconnect) removes all tabs for that host. In the desktop development build, it ends all live terminals for that host and keeps their output read-only.
