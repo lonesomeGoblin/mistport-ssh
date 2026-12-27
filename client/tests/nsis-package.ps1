@@ -1,4 +1,4 @@
-# Read-only checks shared by the packaging and installed-client steps.
+# Checks shared by the packaging and installed-client steps.
 function Get-MistportUpgradeVersion([string]$Version) {
   if ($Version -cnotmatch '^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-(?:dev|alpha|beta|rc)\.[0-9]+)?$') {
     throw 'Unexpected baseline version'
@@ -40,7 +40,7 @@ function Get-MistportPackage($Folder, $Product, $Binary, $Version) {
   }
 }
 
-function Confirm-MistportPackage($Package, $Destination, $RegistryKey) {
+function Confirm-MistportPackage($Package, $Destination, $RegistryKey, [switch]$RecordUninstaller) {
   $entry = Get-ItemProperty -LiteralPath $RegistryKey -ErrorAction Stop
   $remove = Join-Path $Destination 'uninstall.exe'
   if ($entry.DisplayName -cne $Package.Product -or $entry.DisplayVersion -cne $Package.Version -or
@@ -48,6 +48,7 @@ function Confirm-MistportPackage($Package, $Destination, $RegistryKey) {
     throw 'Unexpected NSIS registration'
   }
   $installed = Join-Path $Destination (Split-Path -Leaf $Package.Source)
-  node "$PSScriptRoot/installed-bundle.mjs" $Package.Source $installed
+  $mode = if ($RecordUninstaller) { '--record-uninstaller' } else { '--verify-uninstaller' }
+  node "$PSScriptRoot/installed-bundle.mjs" $Package.Source $installed $mode
   if ($LASTEXITCODE) { throw 'Installed bundle mismatch' }
 }

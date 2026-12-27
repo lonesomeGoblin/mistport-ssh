@@ -52,20 +52,20 @@ async function installation() {
   data.write('__TAURI_BUNDLE_TYPE_VAR_NSS', 96)
   await writeFile(installed, data)
   await writeFile(join(app, 'uninstall.exe'), 'test')
-  function check() {
-    const result = spawnSync(process.execPath, [script, original, installed], {
+  function check(...options: string[]) {
+    const result = spawnSync(process.execPath, [script, original, installed, ...options], {
       encoding: 'utf8',
       timeout: 10000,
     })
     if (result.error) throw result.error
     return result
   }
-  function rejected(reason: string) {
-    const result = check()
+  function rejected(reason: string, ...options: string[]) {
+    const result = check(...options)
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(reason)
   }
-  return { root, app, check, rejected }
+  return { root, app, original, check, rejected }
 }
 
 it('仅接受带 NSIS 标记和五项匹配资源的安装副本', async () => {
@@ -116,4 +116,48 @@ it('拒绝空的卸载器', async () => {
   const { app, rejected } = await installation()
   await writeFile(join(app, 'uninstall.exe'), '')
   rejected('Expected a nonempty regular file')
+})
+
+it('按构建保存一次卸载器摘要，拒绝替换和重新登记，回滚后重新核验', async () => {
+  const { app, check, rejected } = await installation()
+  const record = '--record-uninstaller'
+  const verify = '--verify-uninstaller'
+  const remove = join(app, 'uninstall.exe')
+  expect(check(record).status).toBe(0)
+  expect(check(verify).status).toBe(0)
+  await writeFile(remove, 'edit')
+  rejected('Uninstaller changed', verify)
+  rejected('EEXIST', record)
+  await writeFile(remove, 'test')
+  expect(check(verify).status).toBe(0)
+})
+
+it('拒绝缺失的卸载器记录和未知模式，普通检查不写入记录', async () => {
+  const { check, rejected } = await installation()
+  expect(check().status).toBe(0)
+  rejected('ENOENT', '--verify-uninstaller')
+  rejected('Unknown bundle check option', '--skip')
+  rejected('Unknown bundle check option', '--record-uninstaller', '--verify-uninstaller')
+})
+
+it('安装资源异常时不登记卸载器', async () => {
+  const { app, check, rejected } = await installation()
+  const license = join(app, 'licenses/LICENSE')
+  await writeFile(license, 'changed')
+  rejected('licenses/LICENSE', '--record-uninstaller')
+  await writeFile(license, 'LICENSE')
+  expect(check('--record-uninstaller').status).toBe(0)
+  expect(check('--verify-uninstaller').status).toBe(0)
+})
+
+it('卸载器记录不接受额外硬链接或被改写的摘要', async () => {
+  const { root, original, check, rejected } = await installation()
+  const reference = original + '.uninstaller.sha256'
+  expect(check('--record-uninstaller').status).toBe(0)
+  const extra = join(root, 'reference-link')
+  await link(reference, extra)
+  rejected('Unexpected hard link', '--verify-uninstaller')
+  await rm(extra)
+  await writeFile(reference, 'invalid')
+  rejected('Uninstaller changed', '--verify-uninstaller')
 })

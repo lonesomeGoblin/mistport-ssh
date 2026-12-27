@@ -166,7 +166,7 @@ Windows 无障碍测试分五步进行。
 4. 更换服务密钥再启动，客户端须阻断连接，原指纹和登录时间保持不变。测试删除临时凭据并复查。
 5. 在独立回环连接中选择 SSH Agent，核对指纹并登录。临时服务须验证唯一测试身份的签名，安装版须打开一个终端并记录成功时间。核对原有配置和信任不变，定向移除测试身份并恢复 Agent 服务状态。
 
-卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。第二份测试包只调整 Tauri 安装版本，沿用原始源码、Cargo 版本与依赖清单。原生凭据输入与保存授权、跨代码版本迁移和正式候选另行验收。
+首次安装每个测试版本时，工作流在对应构建目录中一次性记录原始程序和卸载器的 SHA-256。升级前、拒绝降级后、卸载前及回滚重装时均复查，记录缺失或不符即停止。该检查只能发现两次核对之间的内容变化，不能证明首次安装时卸载器的来源。卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。第二份测试包只调整 Tauri 安装版本，沿用原始源码、Cargo 版本与依赖清单。原生凭据输入与保存授权、跨代码版本迁移和正式候选另行验收。
 
 For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files.
 
@@ -180,7 +180,7 @@ Windows UI Automation then exercises the following sequence.
 4. Rotate the server key and restart. Require the client to block access without changing the previous fingerprint or login time. Delete the temporary credential and verify its removal.
 5. Select SSH Agent for a separate loopback profile, verify the fingerprint and sign in. Require a verified signature from the sole temporary identity, one terminal and a recorded login time. Check existing profiles and trust, remove only the test identity and restore the Agent service state.
 
-After uninstall, CI checks that the executable is gone and the inventory digest is unchanged. It logs the installer SHA-256 without uploading the package. The second test package changes only the Tauri installation version. Both share the same sources, Cargo version and dependency inventory. Native prompts, consent to save, migrations between revisions and release candidates require separate tests.
+When each test version is first installed, CI records the SHA-256 digests of the original executable and the uninstaller once in that build’s directory. It rechecks them before upgrading, after a rejected downgrade, before uninstalling and on rollback. A missing or mismatched record stops the test. This detects changes between checks and does not establish the initial uninstaller’s provenance. After uninstall, CI checks that the executable is gone and the inventory digest is unchanged. It logs the installer SHA-256 without uploading the package. The second test package changes only the Tauri installation version. Both share the same sources, Cargo version and dependency inventory. Native prompts, consent to save, migrations between revisions and release candidates require separate tests.
 
 ### 打包与安装 · Build and install
 

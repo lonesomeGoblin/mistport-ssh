@@ -19,10 +19,10 @@ if ($baseline.SetupHash -cne $env:MISTPORT_BASE_SETUP -or $baseline.SourceHash -
   throw 'Package changed after build'
 }
 
-function Install-MistportPackage($Package) {
+function Install-MistportPackage($Package, [switch]$RecordUninstaller) {
   $process = Start-Process -FilePath $Package.Setup -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru -Wait
   if ($process.ExitCode -ne 0) { throw 'NSIS installation failed' }
-  Confirm-MistportPackage $Package $destination $key
+  Confirm-MistportPackage $Package $destination $key -RecordUninstaller:$RecordUninstaller
 }
 
 function Uninstall-MistportPackage {
@@ -39,7 +39,7 @@ if ($Action -eq 'Install') {
   if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $destination)) {
     throw 'Expected a clean runner'
   }
-  Install-MistportPackage $baseline
+  Install-MistportPackage $baseline -RecordUninstaller
   return
 }
 
@@ -52,7 +52,7 @@ function Confirm-MistportData {
 switch ($Action) {
   'Upgrade' {
     Confirm-MistportPackage $baseline $destination $key
-    Install-MistportPackage $upgrade
+    Install-MistportPackage $upgrade -RecordUninstaller
     Confirm-MistportData
     $before = Get-MistportFileHash $remove
     $blocked = Start-Process -FilePath $baseline.Setup -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru -Wait
