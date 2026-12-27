@@ -7,12 +7,37 @@
 ## 候选与证据 · Candidates and evidence
 
 1. 记录通过集成验收的 `develop` 完整提交号，冻结 `release/X.Y.Z`。依次核验 `vX.Y.Z-beta.N`、`vX.Y.Z-rc.N`。候选变更后递增序号并重验。预发布须明确标记。核对最终 `main` 与候选差异，再从干净的最终提交重建。禁止移动或覆盖已发布的标签。
+
+   Freeze the tested `develop` SHA on `release/X.Y.Z`. Test `vX.Y.Z-beta.N` before `vX.Y.Z-rc.N`. Mark prereleases and increment the sequence and retest each changed candidate. Review the final `main` diff and rebuild from that clean commit. Never move or overwrite a published tag.
+
 2. 对照版本标签核对 `client/package.json`、`client/src-tauri/Cargo.toml`、锁文件中的本项目版本和 `tauri.conf.json`。版本字段不带前缀 `v`。核实[变更记录](../CHANGELOG.md)、双语说明、安装前提、已知风险和恢复步骤。
+
+   Match the tag without its leading `v` to the client package, Cargo manifest, application entry in the lockfile and Tauri configuration. Review the [changelog](../CHANGELOG.md), both languages, prerequisites, known risks and recovery steps.
+
 3. 按[构建与安装说明](../client/README.md)冻结依赖。保存源提交、构建环境、检查链接、工具摘要、许可、SBOM、签名状态和来源证明。构建、签名、发布和 Pages 使用分离的权限。对最后一次签名之后的确切附件生成 SHA-256 清单，逐个核对文件名和字节数。
 
-1. Freeze the tested `develop` SHA on `release/X.Y.Z`. Test `vX.Y.Z-beta.N` before `vX.Y.Z-rc.N`. Mark prereleases and increment the sequence and retest each changed candidate. Review the final `main` diff and rebuild from that clean commit. Never move or overwrite a published tag.
-2. Match the tag without its leading `v` to the client package, Cargo manifest, application entry in the lockfile and Tauri configuration. Review the [changelog](../CHANGELOG.md), both languages, prerequisites, known risks and recovery steps.
-3. Follow the [frozen build instructions](../client/README.md). Record the source SHA, environment, CI runs, tool digests, licenses, SBOM, signature status and provenance. Separate build, signing, publishing and Pages permissions. Generate the SHA-256 manifest from the final bytes after signing. Check every filename and size.
+   Follow the [frozen build instructions](../client/README.md). Record the source SHA, environment, CI runs, tool digests, licenses, SBOM, signature status and provenance. Separate build, signing, publishing and Pages permissions. Generate the SHA-256 manifest from the final bytes after signing. Check every filename and size.
+
+### 只改应用版本时 · Version-only changes
+
+即使依赖没有变化，更新 `Cargo.lock` 中本项目的版本也会改变文件摘要。生成原生清单之前，先在仓库根目录用已审查的上一版完整提交号 `$reviewedCommit` 检查差异。
+
+Changing the application version in `Cargo.lock` changes the file digest even when every dependency stays the same. Before generating the native inventory, run this from the repository root with the full, previously reviewed commit SHA in `$reviewedCommit`.
+
+```powershell
+if ($reviewedCommit -isnot [string] -or $reviewedCommit -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Expected the reviewed commit SHA' }
+git diff --no-ext-diff --no-textconv $reviewedCommit -- client/src-tauri/Cargo.lock
+if ($LASTEXITCODE) { throw 'Cannot compare Cargo.lock' }
+(Get-FileHash -Algorithm SHA256 -LiteralPath client/src-tauri/Cargo.lock -ErrorAction Stop).Hash.ToLowerInvariant()
+```
+
+1. 确认差异仅有本地 `mistport-ssh` 条目的一行版本变更。若其他内容变化，先重新审查依赖、来源、校验值和许可。不要直接采纳新摘要。
+
+   Expect a single version line change in the local `mistport-ssh` entry. If anything else changed, review dependencies, sources, checksums and licenses before accepting a new digest.
+
+2. 复核后，将小写十六进制摘要写入 [native_inventory.py](../client/tools/native_inventory.py) 的 `LOCK_SHA`，连同锁文件一起审查。按[客户端构建说明](../client/README.md)重新生成并核对原生清单，确认 CycloneDX 主组件版本、依赖图和许可正文，再执行下方版本核对。
+
+   After verification, update `LOCK_SHA` in [native_inventory.py](../client/tools/native_inventory.py) with the lowercase hex digest and review it alongside the lockfile. Follow the [client build instructions](../client/README.md) to regenerate and verify the native inventory. Check the CycloneDX application version, dependency graph and license texts before the version check below.
 
 ### 离线版本核对 · Offline version check
 
@@ -51,6 +76,12 @@ Use authorized, isolated desktops, synthetic accounts and dedicated files. For e
 | R04 | 跨主机同名、暂停、断开、续传、版本变化、空间不足、取消及残留文件。对照目标机监控采样 | Check identical names across hosts, pause, disconnect, resume, version changes, low space, cancellation and leftovers. Compare metrics with samples from the host |
 | R05 | 本机模型与测试 API 分别验证授权、拒绝、取消、超时、切换不发送。插入不执行，逐条核对目标与命令。日志、截图和数据库无明文密钥 | Exercise local and API consent, refusal, cancellation and timeout. Switching sends nothing. Insertion never runs a command. Confirm each target and command. Check logs, captures and databases for plaintext secrets |
 | R06 | 在安装版 WebView2 验证页面和交互，检查新装、重启、升级、回滚、卸载、配置与凭据引用、目录授权和退出清理。确认生产包无样例入口 | Verify installed WebView2 pages and interactions, fresh install, restart, upgrade, rollback, removal, profiles, credential references, directory grants, cleanup and absence of fixture entry points |
+
+### 同一补丁号的升级和回装 · Upgrades within one patch version
+
+托管测试会递增补丁号。发行验收还要保留相同的 `X.Y.Z`，按候选序号测试升级，例如 `beta.9 → beta.10 → rc.1 → 正式版`。这些序号仅为排序示例。使用已核实的安装包，在每次升级后重启，核对安装登记、程序、五份许可和清单文件、离线配置及上次成功时间。逐个尝试用先前版本覆盖当前版本，确认安装器拒绝降级且安装与数据未变。回装须先退出并卸载新版，按下方恢复步骤核验旧版与匹配的备份。
+
+Hosted tests increment the patch number. For release verification, also keep `X.Y.Z` fixed and test candidate ordering, for example `beta.9 → beta.10 → rc.1 → stable`. The numbers illustrate ordering only. With verified installers, restart after each upgrade and check the installed version, executable, five license and inventory files, offline profile and last successful login time. Try each earlier installer over the current version. Require rejection with both installation and data unchanged. For rollback, exit and uninstall the newer version first, then follow the recovery instructions below to verify the earlier build and matching backup.
 
 ## 下载后复查 · Verify a download
 
