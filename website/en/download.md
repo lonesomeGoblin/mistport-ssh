@@ -15,11 +15,19 @@ To explore the interface, [run the offline sample](./start.md). Close the tab an
 
 ### What the local tests covered
 
-Setup installs the test build in an isolated directory for the current Windows user. Checks covered the executable, bundled licenses and native dependency inventory. If WebView2 is missing, setup displays a message and exits.
+Setup installs the test build in an isolated directory for the current Windows user. Checks covered the executable, bundled licenses and native dependency inventory. Setup checks the registered WebView2 version. If it finds no valid entry, interactive setup asks you to install the runtime and exits. Silent setup stops without a prompt.
 
 Upgrading and rolling back between two builds of the same code preserved the inventory. A separate test used two different source revisions. The older build created a v3 inventory. The newer build migrated it to v4 on first launch. Here v3 and v4 refer to database formats.
 
-Setup blocks in-place downgrades. Before rolling back, save drafts, finish transfers and exit the app. Back up the newer data separately. Uninstall the newer build while keeping its data, then install the verified older test package.
+### Choose a setup option
+
+**Back up before clicking Next to upgrade or roll back.** Save drafts, finish transfers and exit the app. Follow the backup steps below for the installed version. The test installer offers different choices depending on that version.
+
+- **Reinstalling the same version** selects **Add/Reinstall components** by default. The other option uninstalls the app.
+- **Upgrading** selects **Uninstall before installing** by default. If you have no backup yet, click **Cancel** on this page. In testing, cancellation preserved the installation record and the hashes of the app and uninstaller.
+- **Rolling back** disables **Do not uninstall**. The older installer cannot overwrite the newer build in place. Back up the newer data separately, uninstall the newer build and install the verified older test package.
+
+The uninstaller may ask you to choose a language first. To keep the host inventory, leave the **Delete the application data** checkbox clear. It is unchecked by default in the test builds. Selecting it can remove local profiles and trust records. An older build may still be unable to read the newer inventory.
 
 ### When an older build cannot open the inventory
 
@@ -27,7 +35,7 @@ Setup blocks in-place downgrades. Before rolling back, save drafts, finish trans
 
 1. If the older build reports that it cannot read the inventory, exit and preserve the newer data directory separately.
 2. Restore a copy of the pre-upgrade backup compatible with the older build. Keep the original backup. The copy will lack any profiles and trust decisions made after the upgrade.
-3. Restart and check the hosts, favorites, recent logins and fingerprints. Uninstalling leaves Windows credentials intact. Verify the destination and account before connecting.
+3. Restart and check the hosts, favorites, recent logins and fingerprints. Uninstalling leaves [Windows credentials](./privacy.md) intact. Verify the destination and account before connecting. Select and confirm the download folder again before transferring files to it.
 4. To return to the newer build, exit the older one and save any changes made during the rollback separately. Install the matching newer build. Before launching it, restore a copy of its saved backup. The two backups do not merge automatically.
 
 **If you have no compatible backup, stop the restore.** Keep the existing data and use a verified build that can read its format. Do not delete the inventory or edit the database version number.
