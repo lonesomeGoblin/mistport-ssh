@@ -273,26 +273,20 @@ async fn credentials(
     }
     let target = Target::api(&payload.destination, &payload.model, tauri::is_dev())
         .map_err(|_| Fault::Credential)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let saved = if manual { Ok(None) } else { target.read() };
-        let secret = match saved {
-            Ok(Some(secret)) => secret,
-            Ok(None) => target.prompt(hwnd).map_err(|e| match e {
-                crate::credentials::Error::Cancelled => Fault::Cancelled,
-                _ => Fault::Credential,
-            })?,
-            Err(_) => return Err(Fault::Credential),
-        };
-        if secret.expose().is_empty()
-            || secret.expose().len() > 2048
-            || !secret.expose().bytes().all(|b| b.is_ascii_graphic())
-        {
-            return Err(Fault::Credential);
-        }
-        Ok(Some((target, secret)))
-    })
-    .await
-    .map_err(|_| Fault::Credential)?
+    let (target, secret) = target
+        .acquire(hwnd, manual, None)
+        .await
+        .map_err(|e| match e {
+            crate::credentials::Error::Cancelled => Fault::Cancelled,
+            _ => Fault::Credential,
+        })?;
+    if secret.expose().is_empty()
+        || secret.expose().len() > 2048
+        || !secret.expose().bytes().all(|b| b.is_ascii_graphic())
+    {
+        return Err(Fault::Credential);
+    }
+    Ok(Some((target, secret)))
 }
 
 async fn deliver(

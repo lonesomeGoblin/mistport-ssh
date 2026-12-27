@@ -27,36 +27,6 @@ fn parent(_: &WebviewWindow) -> Result<isize, ()> {
     Err(())
 }
 
-async fn password(
-    window: &WebviewWindow,
-    profile: &Profile,
-    key: &HostKey,
-    manual: bool,
-    via: Option<(&Profile, &HostKey)>,
-    id: &str,
-) -> Result<(Target, Secret), AppError> {
-    let bad = || failure(id, "credential");
-    let target = Target::new(profile, key, via, tauri::is_dev()).map_err(|_| bad())?;
-    let hwnd = parent(window).map_err(|_| bad())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let saved = if manual { None } else { target.read()? };
-        let value = match saved {
-            Some(secret) => secret,
-            None => target.prompt(hwnd)?,
-        };
-        Ok((target, value))
-    })
-    .await
-    .map_err(|_| bad())?
-    .map_err(|error: Error| {
-        if error == Error::Cancelled {
-            failure(id, "cancelled")
-        } else {
-            bad()
-        }
-    })
-}
-
 enum Method {
     Password(Target, Secret),
     Agent,
@@ -76,6 +46,26 @@ const DIAL: Duration = Duration::from_secs(12);
 type Cancel = tokio::sync::oneshot::Receiver<()>;
 
 impl Login<'_> {
+    async fn password(
+        &self,
+        profile: &Profile,
+        key: &HostKey,
+        via: Option<(&Profile, &HostKey)>,
+        cancel: &mut Cancel,
+    ) -> Result<Saved, AppError> {
+        let id = self.check.id;
+        let bad = || failure(id, "credential");
+        let target = Target::new(profile, key, via, tauri::is_dev()).map_err(|_| bad())?;
+        let hwnd = parent(self.window).map_err(|_| bad())?;
+        target
+            .acquire(hwnd, self.manual, Some(cancel))
+            .await
+            .map_err(|error| match error {
+                Error::Cancelled => failure(id, "cancelled"),
+                _ => bad(),
+            })
+    }
+
     async fn wait<T>(
         &self,
         cancel: &mut Cancel,
@@ -179,12 +169,11 @@ impl Login<'_> {
     ) -> Result<Option<Saved>, AppError> {
         let id = self.check.id;
         let window = self.window;
-        let manual = self.manual;
         // Wait for the native prompt itself to return even after cancellation.
         // A second login must never overlap the live system dialog.
         let credential = match profile.auth.as_str() {
             "password" => {
-                let (target, secret) = password(window, profile, key, manual, via, id).await?;
+                let (target, secret) = self.password(profile, key, via, cancel).await?;
                 Method::Password(target, secret)
             }
             "agent" => Method::Agent,

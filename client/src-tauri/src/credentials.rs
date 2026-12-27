@@ -3,6 +3,7 @@
 use crate::profiles::{HostKey, Profile, canonical_host};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
+use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 pub(crate) mod files;
@@ -93,6 +94,50 @@ fn credential_name(kind: &str, hash: Sha256, dev: bool) -> Result<String, Error>
     Ok(name)
 }
 
+// The model deadline drops the caller. SSH signals cancellation but must keep
+// its login slot until any open system dialog closes. Neither may start a
+// queued dialog after the cancellation has been observed.
+async fn native_step<T: Send + 'static>(
+    mut cancel: Option<&mut oneshot::Receiver<()>>,
+    action: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let active = |signal: &mut oneshot::Receiver<()>| {
+        if matches!(signal.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+            Ok(())
+        } else {
+            Err(Error::Cancelled)
+        }
+    };
+    if let Some(signal) = cancel.as_deref_mut() {
+        active(signal)?;
+    }
+    // Dropping a JoinHandle alone would leave queued blocking work runnable.
+    let (worker, pending) = oneshot::channel::<()>();
+    let mut task = tauri::async_runtime::spawn_blocking(move || {
+        if worker.is_closed() {
+            return Err(Error::Cancelled);
+        }
+        action()
+    });
+    let result = if let Some(signal) = cancel {
+        tokio::select! {
+            biased;
+            _ = &mut *signal => {
+                drop(pending);
+                let _ = task.await.map_err(|_| Error::Unavailable)?;
+                return Err(Error::Cancelled);
+            }
+            result = &mut task => {
+                active(signal)?;
+                result
+            }
+        }
+    } else {
+        task.await
+    };
+    result.map_err(|_| Error::Unavailable)?
+}
+
 impl Target {
     // Separate namespace per verified HTTPS destination and model. The system
     // prompt shows the exact scope before the user opts into persistence.
@@ -139,6 +184,46 @@ impl Target {
             user: profile.user.clone(),
             message,
         })
+    }
+
+    pub(crate) async fn acquire(
+        self,
+        hwnd: isize,
+        manual: bool,
+        cancel: Option<&mut oneshot::Receiver<()>>,
+    ) -> Result<(Self, Secret), Error> {
+        self.read_or_prompt(cancel, manual, Self::read, move |target| {
+            target.prompt(hwnd)
+        })
+        .await
+    }
+
+    async fn read_or_prompt(
+        self,
+        mut cancel: Option<&mut oneshot::Receiver<()>>,
+        manual: bool,
+        read: impl FnOnce(&Self) -> Result<Option<Secret>, Error> + Send + 'static,
+        prompt: impl FnOnce(&Self) -> Result<Secret, Error> + Send + 'static,
+    ) -> Result<(Self, Secret), Error> {
+        // A late vault miss cannot open a dialog on its own.
+        let target = if manual {
+            self
+        } else {
+            let (target, saved) = native_step(cancel.as_deref_mut(), move || {
+                let saved = read(&self)?;
+                Ok((self, saved))
+            })
+            .await?;
+            if let Some(secret) = saved {
+                return Ok((target, secret));
+            }
+            target
+        };
+        native_step(cancel, move || {
+            let secret = prompt(&target)?;
+            Ok((target, secret))
+        })
+        .await
     }
 
     fn authorize_save(&self, secret: &Secret) -> Result<bool, Error> {

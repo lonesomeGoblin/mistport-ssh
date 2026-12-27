@@ -52,20 +52,7 @@ async fn prompt<T: Send + 'static>(
     cancel: &mut oneshot::Receiver<()>,
     action: impl FnOnce() -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    let active = |cancel: &mut oneshot::Receiver<()>| {
-        if matches!(cancel.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
-            Ok(())
-        } else {
-            Err(Error::Cancelled)
-        }
-    };
-    active(cancel)?;
-    // Wait for the current modal to close so no second dialog can overlap it.
-    let result = tauri::async_runtime::spawn_blocking(action)
-        .await
-        .map_err(|_| Error::Unavailable)?;
-    active(cancel)?;
-    result
+    super::native_step(Some(cancel), action).await
 }
 
 #[cfg(windows)]

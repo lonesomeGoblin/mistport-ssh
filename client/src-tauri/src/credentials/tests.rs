@@ -165,3 +165,122 @@ fn synthetic_inputs_never_authorize_storage() {
     let target = Target::new(&profile(), &key(), None, false).unwrap();
     assert_eq!(target.authorize_save(&secret), Ok(false));
 }
+
+#[tokio::test]
+async fn dropped_api_lookup_cannot_prompt_after_a_late_miss() {
+    use std::time::Duration;
+    let target = Target::api("https://api.example.com/v1", "demo", false).unwrap();
+    let (entered, started) = oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (prompt, observed) = oneshot::channel();
+    let limit = Duration::from_secs(5);
+    let mut request = Box::pin(target.read_or_prompt(
+        None,
+        false,
+        move |_| {
+            entered.send(()).unwrap();
+            wait.recv_timeout(limit).unwrap();
+            Ok(None)
+        },
+        move |_| {
+            prompt.send(()).unwrap();
+            Err(Error::Cancelled)
+        },
+    ));
+    tokio::select! {
+        _ = &mut request => panic!("read must still be waiting"),
+        result = tokio::time::timeout(limit, started) => result.unwrap().unwrap(),
+    }
+    drop(request);
+    release.send(()).unwrap();
+    assert!(
+        tokio::time::timeout(limit, observed)
+            .await
+            .unwrap()
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn cancelled_login_never_prompts_after_a_vault_miss() {
+    let target = Target::new(&profile(), &key(), None, false).unwrap();
+    let (stop, mut cancel) = oneshot::channel();
+    let result = target
+        .read_or_prompt(
+            Some(&mut cancel),
+            false,
+            move |_| {
+                stop.send(()).unwrap();
+                Ok(None)
+            },
+            |_| panic!("unexpected prompt"),
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Cancelled)));
+}
+
+#[tokio::test]
+async fn cancellation_waits_for_open_dialog_and_discards_its_answer() {
+    use std::time::Duration;
+    let target = Target::new(&profile(), &key(), None, false).unwrap();
+    let (stop, mut cancel) = oneshot::channel();
+    let (entered, started) = oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let limit = Duration::from_secs(5);
+    let mut request = Box::pin(target.read_or_prompt(
+        Some(&mut cancel),
+        true,
+        |_| panic!("manual entry must skip the vault"),
+        move |_| {
+            entered.send(()).unwrap();
+            wait.recv_timeout(limit).unwrap();
+            Ok(Secret::synthetic("late"))
+        },
+    ));
+    tokio::select! {
+        _ = &mut request => panic!("dialog must still be open"),
+        result = tokio::time::timeout(limit, started) => result.unwrap().unwrap(),
+    }
+    stop.send(()).unwrap();
+    tokio::select! {
+        biased;
+        _ = &mut request => panic!("login slot released before dialog closed"),
+        _ = std::future::ready(()) => {}
+    }
+    release.send(()).unwrap();
+    assert!(matches!(request.await, Err(Error::Cancelled)));
+}
+
+#[tokio::test]
+async fn only_a_vault_miss_falls_back_to_interactive_entry() {
+    let target = || Target::new(&profile(), &key(), None, false).unwrap();
+    let (_, saved) = target()
+        .read_or_prompt(
+            None,
+            false,
+            |_| Ok(Some(Secret::synthetic("saved"))),
+            |_| panic!("unexpected prompt"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.expose(), "saved");
+    let (_, entered) = target()
+        .read_or_prompt(
+            None,
+            false,
+            |_| Ok(None),
+            |_| Ok(Secret::synthetic("entered")),
+        )
+        .await
+        .unwrap();
+    assert_eq!(entered.expose(), "entered");
+    let failed = target()
+        .read_or_prompt(
+            None,
+            false,
+            |_| Err(Error::Unavailable),
+            |_| panic!("unexpected prompt"),
+        )
+        .await;
+    assert!(matches!(failed, Err(Error::Unavailable)));
+}
