@@ -8,6 +8,7 @@ from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parents[1]
 APP = "mistport-ssh"
+WINDOWS_OVERLAYS = {"tauri.windows.conf.json", "tauri.windows.conf.json5", "tauri.windows.toml"}
 NUMBER = r"(?:0|[1-9][0-9]*)"
 CORE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 
@@ -64,6 +65,11 @@ def verify(client, tag=None):
     ):
         if item["name"] != APP or item["version"] != version:
             raise ValueError(f"Application name or version mismatch in {source}")
+
+    # Tauri can merge a platform file before the explicit NSIS override.
+    # Keep the audited inputs identical even when preflight runs on a case-sensitive host.
+    if any(entry.name.casefold() in WINDOWS_OVERLAYS for entry in tauri.iterdir()):
+        raise ValueError("Unexpected Windows overlay in src-tauri")
 
     config = document(tauri / "tauri.conf.json")
     override = document(tauri / "tauri.nsis.conf.json")

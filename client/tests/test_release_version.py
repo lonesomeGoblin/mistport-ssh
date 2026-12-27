@@ -96,6 +96,23 @@ class ReleaseVersion(unittest.TestCase):
                 with self.subTest(file=filename, key=key, value=value), self.assertRaises(ValueError):
                     versions.verify(self.client, "v1.0.0")
 
+    def test_unreviewed_windows_overlays_are_rejected(self):
+        self.fixture("1.0.0")
+        sample = '{"build": {"frontendDist": "../dist-fixture"}}'
+        (self.tauri / "tauri.fixture.conf.json").write_text(sample, encoding="utf-8")
+        self.assertEqual(versions.verify(self.client, "v1.0.0"), "1.0.0")
+        for name, content in (
+            ("tauri.windows.conf.json", sample),
+            ("tauri.windows.conf.json5", sample),
+            ("Tauri.windows.toml", '[build]\nfrontendDist = "../dist-fixture"'),
+            ("TAURI.WINDOWS.CONF.JSON", "{}"),
+        ):
+            path = self.tauri / name
+            path.write_text(content, encoding="utf-8")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Windows overlay"):
+                versions.verify(self.client, "v1.0.0")
+            path.unlink()
+
     def test_invalid_configuration_objects(self):
         for filename in ("tauri.conf.json", "tauri.nsis.conf.json"):
             self.fixture("1.0.0")
