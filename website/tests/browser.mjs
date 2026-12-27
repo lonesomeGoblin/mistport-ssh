@@ -62,6 +62,11 @@ try {
       errors.push('Unexpected request ' + url.origin)
       return route.abort()
     })
+    const unexpectedDialog = (dialog) => {
+      errors.push('Unexpected ' + dialog.type() + ' on ' + page.url())
+      return dialog.dismiss()
+    }
+    page.on('dialog', unexpectedDialog)
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (response) => {
       if (response.status() >= 400 && !response.url().endsWith('/missing.html'))
@@ -153,6 +158,65 @@ try {
       }
       await checkWidth()
     }
+    // Search is lazy. A tab opened before a deployment may lose either
+    // the search dialog or its locale index, without a route change.
+    const searchChunk =
+      width > 700 ? 'VPLocalSearchBox' : '@localSearchIndex' + (locale ? 'en' : 'root')
+    const target = base + 'start.html'
+    const removedSearch = (url) =>
+      url.origin === origin && url.pathname.startsWith(prefix + 'assets/chunks/' + searchChunk + '.')
+    await page.goto(target)
+    await page.waitForLoadState('networkidle')
+    let reloads = 0
+    const countReload = (request) => {
+      if (request.isNavigationRequest() && request.url() === target) reloads++
+    }
+    page.on('request', countReload)
+    let blockedSearch = 0
+    await page.route(
+      removedSearch,
+      (route) => {
+        blockedSearch++
+        return route.abort('failed')
+      },
+      { times: 1 },
+    )
+    page.off('dialog', unexpectedDialog)
+    const prompt = page.waitForEvent('dialog')
+    const shortcut = page.keyboard.press('Control+k')
+    const dialog = await prompt
+    page.on('dialog', unexpectedDialog)
+    assert.equal(dialog.type(), 'confirm')
+    assert.match(dialog.message(), locale ? /Reload/ : /刷新/)
+    if (locale) {
+      await dialog.dismiss()
+      await shortcut
+      if (searchChunk.startsWith('@localSearchIndex')) {
+        await search.waitFor()
+        await page.keyboard.press('Escape')
+      }
+      await search.waitFor({ state: 'hidden' })
+      const manual = page.locator('.vp-doc a[href$="/manual.html"]').first()
+      await manual.focus()
+      assert(await manual.evaluate((link) => link === document.activeElement))
+      assert.equal(page.url(), target)
+      assert.equal(reloads, 0)
+      await page.reload()
+    } else {
+      await Promise.all([page.waitForEvent('load'), dialog.accept(), shortcut])
+    }
+    await page.waitForLoadState('networkidle')
+    assert.equal(blockedSearch, 1)
+    assert.equal(page.url(), target)
+    assert.equal(reloads, 1)
+    page.off('request', countReload)
+    await page.keyboard.press('Control+k')
+    await search.fill(locale ? 'Workbench' : '工作台')
+    await result.waitFor()
+    await page.keyboard.press('Escape')
+    await search.waitFor({ state: 'hidden' })
+    console.log(locale || 'zh/', width, 'search recovered after missing', searchChunk)
+
     // A stale hash map can point to a removed module even after the router
     // retries. Keep the first-load (.lean.js) assets and HTML available.
     async function recoverPage(name, target, link, content) {
