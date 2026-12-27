@@ -37,6 +37,45 @@ function Confirm-MistportWebView($Window, [int]$Port) {
   }
 }
 
+# Only the executable-specific value is ours. Preserve existing settings,
+# including wildcard policy, and fail closed on concurrent changes.
+function Use-MistportWebViewSetting($Key, [string]$Value, [scriptblock]$Action) {
+  $binary = 'mistport-ssh.exe'
+  try {
+    if ($Key.GetValueNames() -contains $binary -or $Key.GetValueNames() -contains '*') {
+      throw 'Expected a clean WebView2 test setting'
+    }
+    $Key.SetValue($binary, $Value, [Microsoft.Win32.RegistryValueKind]::String)
+    try {
+      & $Action
+    } finally {
+      if ($Key.GetValue($binary) -cne $Value) { throw 'WebView2 test setting changed' }
+      $Key.DeleteValue($binary)
+      if ($Key.GetValueNames() -contains $binary) { throw 'WebView2 test setting remained' }
+    }
+  } finally {
+    $Key.Dispose()
+  }
+}
+
+function Wait-MistportWindow($app) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    if ($app.HasExited) { throw 'Desktop exited before loading' }
+    $app.Refresh()
+    $handle = $app.MainWindowHandle
+    if ($handle -ne [IntPtr]::Zero) { break }
+    Start-Sleep -Milliseconds 150
+  } while ($clock.Elapsed.TotalSeconds -lt 30)
+  if ($handle -eq [IntPtr]::Zero) { throw 'Missing desktop window' }
+  $window = [AutomationElement]::FromHandle($handle)
+  if ($window.Current.ProcessId -ne $app.Id) { throw 'Unexpected desktop process' }
+  foreach ($label in '未连接', '0 个终端', '开发版 · SSH') {
+    $null = Wait-MistportControl $window $label
+  }
+  return $window
+}
+
 function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [switch]$InspectTerminal) {
   $start = [Diagnostics.ProcessStartInfo]::new($Executable)
   $start.WorkingDirectory = Split-Path -Parent $Executable
@@ -50,8 +89,10 @@ function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [swi
         $env:GITHUB_TRIGGERING_ACTOR -cne 'lonesomeGoblin') {
       throw 'Terminal inspection requires a disposable owner push'
     }
-    # Hosted WebView2 does not reliably publish DevToolsActivePort. Request
-    # an ephemeral port explicitly and check its owner before connecting.
+    $expected = Join-Path $env:RUNNER_TEMP 'mistport-installed/mistport-ssh.exe'
+    if ($Executable -cne $expected -or (Get-Item -LiteralPath $expected).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+      throw 'Expected the installed test executable'
+    }
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     try {
       $probe.Start()
@@ -62,33 +103,40 @@ function Start-MistportDesktop([string]$Executable, [scriptblock]$Exercise, [swi
     # A prior launch may still own the default browser process. Isolate only
     # this WebView. The app inventory and credential binding stay unchanged.
     $folder = Join-Path $env:RUNNER_TEMP ("mistport-webview-" + [guid]::NewGuid().ToString('N'))
-    $start.Environment['WEBVIEW2_USER_DATA_FOLDER'] = (New-Item -ItemType Directory -Path $folder).FullName
-    $start.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] += " --remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
+    $profilePath = (New-Item -ItemType Directory -Path $folder).FullName
+    $flags = "--force-renderer-accessibility --remote-debugging-port=$debugPort --remote-debugging-address=127.0.0.1"
   }
-  $app = [Diagnostics.Process]::Start($start)
+  $app = [Diagnostics.Process]::new()
+  $app.StartInfo = $start
+  $started = [ref]::new($false)
+  $launch = {
+    $started.Value = $app.Start()
+    if (!$started.Value) { throw 'Desktop did not start' }
+    Wait-MistportWindow $app
+  }
   try {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    do {
-      if ($app.HasExited) { throw 'Desktop exited before loading' }
-      $app.Refresh()
-      $handle = $app.MainWindowHandle
-      if ($handle -ne [IntPtr]::Zero) { break }
-      Start-Sleep -Milliseconds 150
-    } while ($clock.Elapsed.TotalSeconds -lt 30)
-    if ($handle -eq [IntPtr]::Zero) { throw 'Missing desktop window' }
-    $window = [AutomationElement]::FromHandle($handle)
-    if ($window.Current.ProcessId -ne $app.Id) { throw 'Unexpected desktop process' }
-    foreach ($label in '未连接', '0 个终端', '开发版 · SSH') {
-      $null = Wait-MistportControl $window $label
+    if ($InspectTerminal) {
+      # Elevated GitHub Windows runners ignore WEBVIEW2_* environment overrides.
+      # Scope both options to the installed test binary, only until WebView startup.
+      $root = 'Software\Policies\Microsoft\Edge\WebView2'
+      $machine = [Microsoft.Win32.Registry]::LocalMachine
+      $window = Use-MistportWebViewSetting ($machine.CreateSubKey("$root\UserDataFolder")) $profilePath {
+        Use-MistportWebViewSetting ($machine.CreateSubKey("$root\AdditionalBrowserArguments")) $flags {
+          $view = & $launch
+          Confirm-MistportWebView $view $debugPort
+          return $view
+        }
+      }
+    } else {
+      $window = & $launch
     }
-    if ($InspectTerminal) { Confirm-MistportWebView $window $debugPort }
     & $Exercise $window $debugPort
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
       throw 'Desktop did not exit cleanly'
     }
   } finally {
     try {
-      if (!$app.HasExited) {
+      if ($started.Value -and !$app.HasExited) {
         $app.Kill()
         if (!$app.WaitForExit(5000)) { throw 'Desktop cleanup timed out' }
       }

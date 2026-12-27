@@ -154,7 +154,11 @@ The current lockfile uses these supplements for crates missing license texts.
 - `selectors` uses the MPL-2.0 text shipped by `cssparser`. The notice index links each exact crate source including MPL-covered code.
 - WebView2 Rust bindings use the identical MIT license from the locked [bindings and sys](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [macros](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE) revisions. The Microsoft SDK license and notices accompany the matched loader separately.
 
-维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。Windows 无障碍测试分五步进行。
+维护者向 `develop` 推送并触发客户端检查时，一次性 Windows 托管机在全新目录构建未签名的 x64 测试包。工作流复查工具、清单和生产前端，在临时目录静默安装，比对程序和五个许可与清单文件。
+
+一次性托管机采用管理员会话。首次登录验收在启动期间为 `mistport-ssh.exe` 临时设置 WebView2 的 HKLM 应用专属参数和独立数据目录。若已有同名或通配设置，立即停止。检查回环监听归属后，在登录前移除并核对这两项临时值。请勿在个人电脑运行这套托管脚本。
+
+Windows 无障碍测试分五步进行。
 
 1. 保存虚构的离线配置，正常退出再启动，核对未连接状态、零终端、配置回读、空指纹和空登录历史。
 2. 新建回环连接，核对临时服务的完整指纹，信任后取消登录。测试在绑定新配置、随机端口和已核验密钥的空凭据项中预置随机密码。重启后使用该密码登录。首次登录时，测试核对 WebView2 监听端口和窗口归属后，向一次性 Windows 剪贴板写入固定中文并在终端粘贴，使用「更多操作 → 复制终端内容」回贴单行响应，再检查多行粘贴被拦截及后续按键。服务端逐字节核对普通输入和括号粘贴标记，只返回固定文本，不运行命令。结束时清空测试剪贴板。
@@ -164,7 +168,11 @@ The current lockfile uses these supplements for crates missing license texts.
 
 卸载后核对程序已移除、主机库哈希未变。工作流记录安装包 SHA-256，不上传安装包。第二份测试包只调整 Tauri 安装版本，沿用原始源码、Cargo 版本与依赖清单。原生凭据输入与保存授权、跨代码版本迁移和正式候选另行验收。
 
-For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files. Windows UI Automation then exercises the following sequence.
+For owner pushes to `develop` that trigger client checks, a disposable Windows runner builds an unsigned x64 package in a fresh directory. It rechecks the tools, inventory and production frontend, installs silently into a temporary directory and compares the executable and five license and inventory files.
+
+The disposable runner uses an administrator session. During startup for the first login, the test sets temporary WebView2 options under HKLM for `mistport-ssh.exe` only, including a dedicated data folder. An existing application or wildcard value stops the test. After confirming the loopback listener owner, the test removes both values and checks their absence before login. Do not run this hosted test on a personal workstation.
+
+Windows UI Automation then exercises the following sequence.
 
 1. Save a synthetic offline profile and restart normally. Verify the offline state, zero terminals, restored profile and empty trust and login history.
 2. Create a loopback connection, verify the full fingerprint against the temporary server, trust it and cancel login. Seed a random password in the empty vault entry bound to the new profile, random port and verified key. Restart and sign in with that password. On the first login, verify the loopback WebView2 listener belongs to the installed window. Paste fixed Chinese text from the disposable Windows clipboard, copy the terminal’s single-line response from the menu and paste it back. Check that multiline paste is blocked and the next keystroke arrives. The peer verifies the bytes and bracketed paste delimiters without executing commands. Clear the test clipboard on exit.
