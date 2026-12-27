@@ -48,6 +48,13 @@ To use one folder in the current window, open **主题** (Theme) → **下载目
 - Cancel uploads while connected to the original host so the client can clean up. If reconnection is impossible, explicitly abandon a paused upload to release the local file. Abandoning, forced exit or lost acknowledgements may leave remote `.mistport-*.part` or `.mistport-*.tmp` files. Verify the path, ownership and contents before taking further action.
 - Open **监控** (Monitor) on Linux. CPU and network rates need two samples. Storage covers the root filesystem. Traffic covers non-loopback interfaces. Process CPU shows the lifetime average. Missing GPUs, restricted commands and failed readings show as unavailable.
 
+## Closing the desktop development build
+
+If you have unsaved drafts or unfinished transfers, closing the window opens **退出雾港 SSH？** (Quit Mistport SSH?). Check each warning before choosing an action.
+
+- **返回处理** (Go back) keeps your drafts and terminal sessions open. Active downloads continue. Save your edits in **文件** (Files) and check the result. Then finish or cancel pending jobs in **传输队列** (Transfers). If a remote file operation is still unconfirmed, wait for the write and read-back to finish.
+- **放弃并退出** (Discard and quit) discards drafts, disconnects terminals and stops transfers. You must reconnect after restarting, and you cannot resume those transfers. Quitting stops the client from waiting for a model reply. It cannot recall a message already sent to the model.
+
 ## Navigate and edit offline sample files
 
 - Use the arrow to expand a folder. Click its name to open **文件** (Files). Breadcrumbs and the parent button take you back. In narrow windows, use the central list when the tree is hidden.
