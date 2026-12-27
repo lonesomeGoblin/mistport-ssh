@@ -29,6 +29,13 @@ Upgrading and rolling back between two builds of the same code preserved the inv
 
 The uninstaller may ask you to choose a language first. To keep the host inventory, leave the **Delete the application data** checkbox clear. It is unchecked by default in the test builds. Selecting it can remove local profiles and trust records. An older build may still be unable to read the newer inventory.
 
+### If you cancel an upgrade
+
+- **Before removal**, click **Cancel** in the uninstall confirmation window. When you return to the setup options, click **Cancel** again. The older build still launched in testing.
+- **After removal**, cancelling on the new installation folder page does not bring back the older build. If the new build has not been installed and the inventory has not been migrated, back up the retained data first. Reinstall from the verified original installer, then launch the app and check the host list.
+
+Both tests used two builds of the same code with data deletion left unchecked. After reinstallation, the single offline test profile was still present and the inventory file had the same checksum.
+
 ### When an older build cannot open the inventory
 
 **Back up before upgrading.** Finish transfers, save drafts and close every window. Copy the entire test data directory and record the application version. Protect the backup because it contains hostnames, account names and trust records.
