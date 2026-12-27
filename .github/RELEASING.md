@@ -16,9 +16,13 @@
 
 ### 离线版本核对 · Offline version check
 
-在仓库根目录执行。先按[客户端说明](../client/README.md)生成并复核本次构建的原生清单。将 `$verifiedTag` 设为独立核实的完整版本标签。日常构建省略整个 `--tag` 参数，仍会核对五处版本。脚本同时检查 `tauri.conf.json` 和 `tauri.nsis.conf.json` 中的产品名、应用标识、主程序名和前端目录，防止误用样例配置。请沿用 `productName`、`mainBinaryName` 和 `frontendDist` 的拼写，预检会拒绝这三个字段的短横线别名。额外的命令行覆盖和最终包内容需另行核查。
+在仓库根目录执行。先按[客户端说明](../client/README.md)生成并复核本次构建的原生清单。将 `$verifiedTag` 设为独立核实的完整版本标签。日常构建省略整个 `--tag` 参数，仍会核对五处版本。脚本同时检查 `tauri.conf.json` 和 `tauri.nsis.conf.json` 中的产品名、应用标识、主程序名和前端目录，防止误用样例配置。请沿用 `productName`、`mainBinaryName` 和 `frontendDist` 的拼写，预检会拒绝这三个字段的短横线别名。
 
-Run from the repository root after generating and checking the current [native inventory](../client/README.md). Set `$verifiedTag` to the independently verified full tag. Omit `--tag` for routine builds to check all five versions. The script also checks the product name, application identifier, binary name and frontend directory in `tauri.conf.json` and `tauri.nsis.conf.json` to catch accidental use of fixture settings. Use `productName`, `mainBinaryName` and `frontendDist` exactly as written. The check rejects their kebab-case aliases. Check extra CLI overrides and the final package separately.
+另查 NSIS 配置是否明确限定当前用户、禁止覆盖降级、跳过运行时安装，并引用非空的 `./installer-hooks.nsh`。预检会拒绝钩子文件缺失、为空或为符号链接的情况。钩子行为、额外的命令行覆盖和最终包内容需另行核查。
+
+Run from the repository root after generating and checking the current [native inventory](../client/README.md). Set `$verifiedTag` to the independently verified full tag. Omit `--tag` for routine builds to check all five versions. The script also checks the product name, application identifier, binary name and frontend directory in `tauri.conf.json` and `tauri.nsis.conf.json` to catch accidental use of fixture settings. Use `productName`, `mainBinaryName` and `frontendDist` exactly as written. The check rejects their kebab-case aliases.
+
+The NSIS configuration must explicitly select current-user installation, block in-place downgrades, skip runtime installation and reference a nonempty `./installer-hooks.nsh`. Preflight rejects a missing, empty or symlinked hook file. Verify hook behavior, extra CLI overrides and the final package separately.
 
 ```powershell
 python -I -B client/tools/release_version.py --tag $verifiedTag

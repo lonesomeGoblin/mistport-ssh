@@ -33,7 +33,15 @@ class ReleaseVersion(unittest.TestCase):
         (self.tauri / "Cargo.toml").write_text("[package]\n" + item, encoding="utf-8")
         (self.tauri / "Cargo.lock").write_text("[[package]]\n" + item, encoding="utf-8")
         (self.tauri / "tauri.conf.json").write_text(json.dumps(config), encoding="utf-8")
-        (self.tauri / "tauri.nsis.conf.json").write_text("{}", encoding="utf-8")
+        windows = {
+            "allowDowngrades": False,
+            "webviewInstallMode": {"type": "skip"},
+            "nsis": {"installMode": "currentUser", "installerHooks": "./installer-hooks.nsh"},
+        }
+        self.override = self.tauri / "tauri.nsis.conf.json"
+        self.override.write_text(json.dumps({"bundle": {"windows": windows}}), encoding="utf-8")
+        self.hook = self.tauri / "installer-hooks.nsh"
+        self.hook.write_text("; test hook\n", encoding="utf-8")
         (self.notices / "native.cdx.json").write_text(json.dumps(bom), encoding="utf-8")
 
     def test_checked_out_build(self):
@@ -106,16 +114,54 @@ class ReleaseVersion(unittest.TestCase):
 
     def test_nsis_inherits_production_assets(self):
         self.fixture("1.0.0")
-        override = self.tauri / "tauri.nsis.conf.json"
-        data = {"mainBinaryName": "mistport-ssh", "build": {"beforeBuildCommand": "pnpm run build"}}
-        override.write_text(json.dumps(data), encoding="utf-8")
+        data = json.loads(self.override.read_text(encoding="utf-8"))
+        data.update(mainBinaryName="mistport-ssh", build={"beforeBuildCommand": "pnpm run build"})
+        self.override.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(versions.verify(self.client, "v1.0.0"), "1.0.0")
+
+    def test_windows_installation_policy(self):
+        self.fixture("1.0.0")
+        data = json.loads(self.override.read_text(encoding="utf-8"))
+        bundle = data["bundle"]
+        windows = bundle["windows"]
+        nsis = windows["nsis"]
+        missing = object()
+        for section, key, invalid in (
+            (data, "bundle", [None]),
+            (bundle, "windows", [[]]),
+            (windows, "allowDowngrades", [True, 0]),
+            (windows, "webviewInstallMode", [{"type": "downloadBootstrapper"}]),
+            (windows, "nsis", [None]),
+            (nsis, "installMode", ["perMachine"]),
+            (nsis, "installerHooks", ["./alternate.nsh"]),
+        ):
+            original = section.pop(key)
+            for value in [missing, *invalid]:
+                if value is not missing:
+                    section[key] = value
+                self.override.write_text(json.dumps(data), encoding="utf-8")
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    versions.verify(self.client, "v1.0.0")
+            section[key] = original
+
+    def test_installer_hook_must_be_a_nonempty_file(self):
+        self.fixture("1.0.0")
+        self.hook.unlink()
+        with self.assertRaises(ValueError):
+            versions.verify(self.client)
+        self.hook.touch()
+        with self.assertRaises(ValueError):
+            versions.verify(self.client)
+        self.hook.unlink()
+        self.hook.mkdir()
+        with self.assertRaises(ValueError):
+            versions.verify(self.client)
 
     def test_nsis_override_and_ambiguous_local_package(self):
         self.fixture("1.0.0")
-        override = self.tauri / "tauri.nsis.conf.json"
+        original = json.loads(self.override.read_text(encoding="utf-8"))
         for item in ({"version": "1.1.0"}, {"productName": "Other"}):
-            override.write_text(json.dumps(item), encoding="utf-8")
+            self.override.write_text(json.dumps(original | item), encoding="utf-8")
             with self.assertRaises(ValueError):
                 versions.verify(self.client)
         self.fixture("1.0.0")

@@ -1,4 +1,4 @@
-"""Read-only identity and version preflight for the Windows NSIS build and its native SBOM."""
+"""Read-only identity, version and installation preflight for the Windows NSIS build and its native SBOM."""
 
 import argparse
 import json
@@ -17,6 +17,27 @@ def document(path):
     if path.suffix == ".json":
         return json.loads(text)
     return tomllib.loads(text)
+
+
+def verify_installer(tauri, override):
+    # The reviewed package relies on a local runtime and an explicit hook,
+    # including before an interactive upgrade can remove the old installation.
+    bundle = override.get("bundle")
+    if not isinstance(bundle, dict) or not isinstance(bundle.get("windows"), dict):
+        raise ValueError("Expected NSIS bundle.windows settings")
+    windows = bundle["windows"]
+    if windows.get("allowDowngrades") is not False:
+        raise ValueError("Disable in-place downgrades")
+    if windows.get("webviewInstallMode") != {"type": "skip"}:
+        raise ValueError("Expected a preinstalled WebView2 runtime")
+    nsis = windows.get("nsis")
+    if not isinstance(nsis, dict) or nsis.get("installMode") != "currentUser":
+        raise ValueError("Expected current-user NSIS installation")
+    hook = tauri / "installer-hooks.nsh"
+    if nsis.get("installerHooks") != f"./{hook.name}":
+        raise ValueError("Expected NSIS binding to ./installer-hooks.nsh")
+    if hook.is_symlink() or not hook.is_file() or hook.stat().st_size == 0:
+        raise ValueError("Expected a nonempty, regular installer-hooks.nsh file")
 
 
 def verify(client, tag=None):
@@ -70,6 +91,7 @@ def verify(client, tag=None):
             raise ValueError("Expected Tauri build object with canonical field names")
         if build.get("frontendDist", default_dist) != "../dist":
             raise ValueError("Unexpected Tauri frontendDist")
+    verify_installer(tauri, override)
     return version
 
 
